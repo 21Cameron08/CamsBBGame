@@ -1,7 +1,7 @@
 // Transfer Portal 2.0: a live, day-by-day window with retention meetings, entry waves,
 // relationships, official visits, bidding wars, counter-offer calls and decision days.
 import { rng, clamp } from './rng';
-import type { GameState, Player, PortalEntry, PortalFeedItem, PortalOffer, PortalPriorities, PortalReason, PortalState, RetentionMeeting, Team } from './types';
+import type { GameState, Player, PortalEntry, PortalFeedItem, PortalOffer, PortalPriorities, PortalReason, PortalState, RetentionMeeting, TamperState, Team } from './types';
 import { teamPlayers, ROSTER_MAX } from './team';
 import { goalResult } from './development';
 import { playerValue, nilSatisfaction, committedNil, committedRecruitNil } from './nil';
@@ -11,7 +11,7 @@ import { gainXp } from './coach';
 import { staffEffects } from './staff';
 import { milesBetween, PLACES } from '../data/places';
 import { seasonLabel } from './calendar';
-import { rivalryTransfer } from './rivalry';
+import { rivalryTransfer, addHeat } from './rivalry';
 import { doorOpen, portalLockerMul } from './chemistry';
 import { asTeam, forEachHuman, humanTeamIds, isHuman } from './league';
 
@@ -114,7 +114,10 @@ function feed(ps: PortalState, item: Omit<PortalFeedItem, 'day'> & { day?: numbe
 
 export function portalHoursMax(state: GameState): number {
   const c = state.coaches[state.user.coachId];
-  return 24 + (c ? c.skills.portal * 2 : 0) + Math.round(staffEffects(state).portal * 2);
+  const base = 24 + (c ? c.skills.portal * 2 : 0) + Math.round(staffEffects(state).portal * 2);
+  // caught tampering: compliance is watching every call you make
+  const strikes = state.user.tamper?.season === state.season ? state.user.tamper.strikes : 0;
+  return Math.round(base * (strikes >= 2 ? 0.5 : strikes === 1 ? 0.75 : 1));
 }
 
 // ---------------- Opening: departures + retention meetings ----------------
@@ -160,7 +163,19 @@ export function openPortal(state: GameState) {
   const ps: PortalState = { day: 0, maxDays: PORTAL_DAYS, entries: {}, feed: [], hours: 0, hoursMax: 0, calls: [] };
   state.portal = ps;
   forEachHuman(state, () => { state.user.retention = {}; });
+  forEachHuman(state, () => bringFollowers(state, ps));
   const waves = [1, 2, 3, 4, 5];
+  // a coaching change hits every locker room differently: a few leave, or nearly everyone does
+  const exodus = new Map<string, number>();
+  const severity = (t: Team) => {
+    let v = exodus.get(t.id);
+    if (v == null) {
+      v = rng.weighted([0.5, 1, 1.7, 2.8], [28, 40, 22, 10]) * (t.exCoach?.how === 'fired' ? 0.75 : 1.15);
+      exodus.set(t.id, v);
+    }
+    return v;
+  };
+  const left = new Map<string, Player[]>();
   for (const p of Object.values(state.players)) {
     if (!p.teamId) continue;
     const team = state.teams[p.teamId];
@@ -172,7 +187,7 @@ export function openPortal(state: GameState) {
     if (mpg < 6) pr += 0.14;
     if (p.morale < 55) pr += ((55 - p.morale) / 100) * 0.9;
     if (nilSatisfaction(state, p) < 0.6) pr += p.traits.includes('mercenary') ? 0.22 : 0.1;
-    if (team.coachChange) pr += 0.18;
+    if (team.coachChange) pr += 0.16 * severity(team);
     if (p.ovr >= 68 && team.prestige < 45) pr += 0.28;
     else if (p.ovr >= 74 && team.prestige < 65) pr += 0.16;
     if (isUser(state, team.id)) {
@@ -204,7 +219,9 @@ export function openPortal(state: GameState) {
     ps.entries[p.id] = makeEntry(state, p, team.id, day, reason, [0.85, 1.25]);
     removeFromTeam(state, p, `Entered transfer portal from ${team.school}`);
     p.inPortal = true;
+    if (team.coachChange) { const l = left.get(team.id); if (l) l.push(p); else left.set(team.id, [p]); }
   }
+  coachingFallout(state, ps, left);
   rankEntries(state, ps);
   forEachHuman(state, () => { ps.hoursMax = portalHoursMax(state); ps.hours = ps.hoursMax; });
   const n = Object.keys(state.user.retention).length;
@@ -277,6 +294,7 @@ export function teamScore(state: GameState, e: PortalEntry, teamId: string, offe
   let s = w.nil * nilS + w.pt * pt + w.win * winS + w.prestige * t.prestige + w.home * homeS + w.coach * coachS;
   if ((offer?.years ?? 1) >= 2) s += 2;
   if (teamId === e.from) s -= 8;
+  if (e.follow === teamId) s += 16; // he wants to play for his old coach
   if (p.traits.includes('mercenary')) s += (nilS - 100) * 0.1;
   s += (hash(`${e.seed}:${teamId}`) - 0.5) * 12;
   return s;
@@ -670,6 +688,7 @@ export function advancePortalDay(state: GameState): 'open' | 'closed' {
     }
     ps.day++;
   }
+  forEachHuman(state, () => resolveTampering(state));
   revealDay(state);
   aiDay(state);
   releaseTopLists(state);
@@ -713,4 +732,203 @@ export function migratePortal(state: GameState): boolean {
   ps.hoursMax = portalHoursMax(state);
   ps.hours = ps.hoursMax;
   return true;
+}
+
+// ---------------- coaching changes: who leaves, and who follows the coach ----------------
+/** your old players who chose to follow you arrive at your new school as the portal opens */
+function bringFollowers(state: GameState, ps: PortalState) {
+  const f = state.user.followers;
+  state.user.followers = undefined;
+  if (!f) return;
+  const nu = state.teams[state.user.teamId], old = state.teams[f.from];
+  if (!nu || !old) return;
+  const came: Player[] = [];
+  for (const x of f.list) {
+    const p = state.players[x.id];
+    if (!x.take || !p || p.teamId !== old.id) continue; // turned away, graduated or declared
+    old.roster = old.roster.filter((id) => id !== p.id);
+    p.teamId = nu.id;
+    p.transfers++;
+    p.nil = { amount: Math.max(p.nil?.amount ?? 0, roundMoney(playerValue(state, p) * 0.7)), years: Math.max(1, p.nil?.years ?? 1) };
+    p.promise = null;
+    p.morale = 84;
+    p.num = 0;
+    p.history.push(`Transferred from ${old.school} to ${nu.school} (${state.season + 1})`);
+    nu.roster.push(p.id);
+    came.push(p);
+  }
+  if (!came.length) return;
+  const coach = state.coaches[state.user.coachId];
+  const names = came.map((p) => `${p.first} ${p.last}`);
+  feed(ps, { kind: 'commit', text: `${names.join(', ')} ${came.length === 1 ? 'follows' : 'follow'} Coach ${coach?.last ?? ''} from ${old.school} to ${nu.school}.`, teamId: nu.id, big: true });
+  addNews(state, { kind: 'portal', headline: came.length === 1 ? `${names[0]} follows ${coach?.last ?? 'his coach'} to ${nu.school}` : `${came.length} ${old.school} players follow ${coach?.last ?? 'their coach'} to ${nu.school}`, body: `${names.join(', ')} will transfer from ${old.school} to play for ${coach?.first ?? ''} ${coach?.last ?? ''} at ${nu.school}.`, teams: [nu.id, old.id], important: true });
+  addHeat(state, old.id, nu.id, 6 + came.length * 3, { kind: 'portal', text: `${came.length === 1 ? names[0] : `${came.length} players`} followed Coach ${coach?.last ?? ''} from ${old.school} to ${nu.school}.` });
+}
+
+/** after a coaching change: headlines for big walkouts, and players who want to follow an AI coach to his new job */
+function coachingFallout(state: GameState, ps: PortalState, left: Map<string, Player[]>) {
+  for (const [teamId, players] of left) {
+    const team = state.teams[teamId];
+    const ex = team.exCoach;
+    if (!ex) continue;
+    if (players.length >= 4) {
+      const best = [...players].sort((a, b) => b.ovr - a.ovr).slice(0, 3).map((p) => `${p.first} ${p.last}`);
+      const how = ex.how === 'fired' ? `the firing of ${ex.name}` : ex.how === 'retired' ? `${ex.name}'s retirement` : `${ex.name}'s departure`;
+      addNews(state, { kind: 'portal', headline: `Exodus at ${team.school}: ${players.length} players hit the portal`, body: `After ${how}, ${players.length} ${team.school} players have entered the transfer portal, including ${best.join(', ')}.`, teams: [teamId], important: players.length >= 6 || isUser(state, teamId) });
+      feed(ps, { kind: 'enter', day: 1, text: `🚪 Exodus at ${team.school}: ${players.length} players are leaving after ${how}.`, teamId, big: true });
+    }
+    // followers: only when the coach took another job (your own followers are handled when you take the job)
+    if (!ex.to || ex.user) continue;
+    const dest = state.teams[ex.to];
+    if (!dest) continue;
+    let n = 0;
+    for (const p of [...players].sort((a, b) => b.ovr - a.ovr)) {
+      if (n >= 3 || p.ovr < dest.power - 12 || p.traits.includes('hometown')) continue;
+      if (!rng.chance(0.4)) continue;
+      const e = ps.entries[p.id];
+      e.follow = dest.id;
+      e.rel[dest.id] = 70;
+      e.offers.push({ teamId: dest.id, nil: roundMoney(e.ask * rng.range(0.85, 1.05)), years: 1, promise: null, day: 1 });
+      n++;
+      if (p.ovr >= 70) feed(ps, { kind: 'leak', day: e.enterDay, text: `Sources: ${p.first} ${p.last} is expected to follow ${ex.name} from ${team.school} to ${dest.school}.`, playerId: p.id, teamId: dest.id });
+    }
+  }
+}
+
+// ---------------- tampering ----------------
+export const TAMPER_HOURS = 8;
+export function tamperState(state: GameState): TamperState {
+  const t = state.user.tamper;
+  if (t && t.season === state.season) return t;
+  return (state.user.tamper = { season: state.season, strikes: 0, attempts: 0, pending: [], log: [] });
+}
+
+/** how likely a back-channel approach is to work, and to get you caught */
+export function tamperOdds(state: GameState, p: Player, nil: number): { bite: number; caught: number } {
+  const mine = state.teams[state.user.teamId], his = p.teamId ? state.teams[p.teamId] : undefined;
+  if (!his) return { bite: 0, caught: 0 };
+  const T = tamperState(state);
+  const value = Math.max(5000, playerValue(state, p));
+  let bite = 0.1 + (60 - p.morale) / 100 * 0.6 + (mine.prestige - his.prestige) / 100 * 0.45 + clamp((nil / value - 1) * 0.3, -0.25, 0.3);
+  if (nilSatisfaction(state, p) < 0.6) bite += 0.12;
+  if (his.coachChange) bite += 0.15;
+  const ahead = teamPlayers(state, mine.id).filter((x) => x.pos === p.pos && x.ovr >= p.ovr - 1).length;
+  bite += ahead === 0 ? 0.08 : ahead >= 2 ? -0.08 : 0;
+  if (p.traits.includes('mercenary')) bite += 0.15;
+  if (p.traits.includes('loyal')) bite *= 0.3;
+  if (p.traits.includes('hometown')) bite *= 0.7;
+  let caught = 0.12 + T.attempts * 0.06 + T.strikes * 0.12 + (his.prestige >= 70 ? 0.06 : 0) + (p.ovr >= 78 ? 0.05 : 0);
+  if (p.traits.includes('loyal')) caught += 0.18; // he tells his coach
+  if (isUser(state, his.id)) caught += 0.08; // another human coach is watching his own roster
+  const coach = state.coaches[state.user.coachId];
+  caught -= (coach?.skills.portal ?? 0) * 0.008;
+  return { bite: clamp(bite, 0.03, 0.8), caught: clamp(caught, 0.05, 0.75) };
+}
+
+/** players on other rosters worth a quiet phone call */
+export function tamperTargets(state: GameState): Player[] {
+  const mine = state.teams[state.user.teamId];
+  // players who'd help you and might actually listen: the best mix of ability and odds
+  const lo = mine.power - 6, hi = mine.power + 14;
+  return Object.values(state.players)
+    .filter((p) => p.teamId && p.teamId !== mine.id && !p.inPortal && p.elig > 1 && p.ovr >= lo && p.ovr <= hi)
+    .map((p) => ({ p, s: tamperOdds(state, p, playerValue(state, p)).bite * 60 + (p.ovr - lo) }))
+    .sort((a, b) => b.s - a.s).slice(0, 80).map((x) => x.p);
+}
+
+/** make a back-channel approach to a player who isn't in the portal (answered when the day advances) */
+export function tamper(state: GameState, playerId: string, nil: number): { ok: boolean; msg: string } {
+  const ps = state.portal;
+  const p = state.players[playerId];
+  if (!ps || state.phase !== 'portal' || ps.day < 1) return { ok: false, msg: 'The back channels open once the portal window does.' };
+  if (ps.day >= ps.maxDays) return { ok: false, msg: 'It’s the last day of the window. Too late for that.' };
+  if (!p || !p.teamId || p.teamId === state.user.teamId || p.inPortal) return { ok: false, msg: 'He’s not on another school’s roster.' };
+  const T = tamperState(state);
+  if (T.banned) return { ok: false, msg: 'Compliance has shut you down for the rest of this window.' };
+  if (T.pending.some((x) => x.playerId === playerId)) return { ok: false, msg: 'You’re already waiting to hear back from his people.' };
+  if (T.pending.length >= 2) return { ok: false, msg: 'Two approaches a day is all your back channels can handle.' };
+  if (ps.hours < TAMPER_HOURS) return { ok: false, msg: `Not enough portal hours today (${TAMPER_HOURS}h needed).` };
+  if (nil > userNilRoom(state)) return { ok: false, msg: 'You don’t have that much NIL room.' };
+  if (rosterRoom(state, state.user.teamId) <= 0) return { ok: false, msg: 'You have no open roster spots.' };
+  ps.hours -= TAMPER_HOURS;
+  T.attempts++;
+  T.pending.push({ playerId, nil: Math.max(0, roundMoney(nil)) });
+  return { ok: true, msg: `Word is on its way to ${p.first} ${p.last}'s people. You'll know tomorrow.` };
+}
+
+/** the answers come back (as the current coach, when the portal day advances) */
+function resolveTampering(state: GameState) {
+  const T = state.user.tamper;
+  const ps = state.portal;
+  if (!T || T.season !== state.season || !ps || !T.pending.length) return;
+  const mine = state.teams[state.user.teamId];
+  const coach = state.coaches[state.user.coachId];
+  const pending = T.pending;
+  T.pending = [];
+  for (const a of pending) {
+    const p = state.players[a.playerId];
+    if (!p || !p.teamId || p.teamId === mine.id || p.inPortal) continue;
+    const his = state.teams[p.teamId];
+    const name = `${p.first} ${p.last}`;
+    const odds = tamperOdds(state, p, a.nil);
+    if (rng.chance(odds.caught)) {
+      // caught: a fine paid to his school, the media, your AD, and compliance on your phones
+      T.strikes++;
+      const fine = roundMoney(Math.max(50000, mine.nilBudget * (T.strikes >= 2 ? 0.2 : 0.1)));
+      mine.nilBudget = Math.max(0, mine.nilBudget - fine);
+      his.nilBudget += fine;
+      if (coach) {
+        coach.mediaRep = clamp(coach.mediaRep - 8, 0, 100);
+        coach.jobSecurity = clamp(coach.jobSecurity - (T.strikes >= 2 ? 12 : 7), 0, 100);
+        coach.reputation = clamp(coach.reputation - 3, 0, 100);
+      }
+      ps.hours = 0;
+      if (T.strikes >= 2) T.banned = true;
+      p.morale = clamp(p.morale + 6, 0, 100); // his school makes it right
+      T.log.unshift({ day: ps.day, playerId: p.id, name, from: his.id, result: 'caught', fine });
+      addHeat(state, his.id, mine.id, 16, { kind: 'portal', text: `${his.school} accused ${mine.school} of tampering with ${name}.` });
+      addNews(state, { kind: 'portal', headline: `${his.school} accuses ${mine.school} of tampering with ${name}`, body: `${his.school} says ${mine.school}'s staff contacted ${name} while he was still on its roster. ${mine.school} has been fined ${fmtMoney(fine)}, paid to ${his.school}'s collective.${T.strikes >= 2 ? ' It is the second allegation this offseason, and the NCAA has opened an inquiry.' : ''}`, teams: [mine.id, his.id], important: true, personId: p.id, personKind: 'player' });
+      feed(ps, { kind: 'user', text: `🚨 Caught: ${his.school} reported your approach to ${name}. Fined ${fmtMoney(fine)}, and compliance is cutting your portal hours for the rest of the window${T.banned ? '. No more approaches this spring' : ''}.`, playerId: p.id, teamId: his.id, big: true });
+      state.inbox.unshift({
+        id: `tmp${state.season}${ps.day}${p.id}`, day: state.day, season: state.season, from: 'Athletic Director', fromRole: mine.school, resolved: false, priority: true,
+        subject: `Tampering allegation: ${name}`,
+        body: `${his.school} filed a complaint about our contact with ${name}. It cost us ${fmtMoney(fine)}, and I had to take a very unpleasant phone call.${T.banned ? ' That’s twice. You’re done making calls like that this spring.' : ' Don’t let there be a second one.'}`,
+        choices: [{ label: 'Understood.', effects: [] }],
+      });
+      if (isUser(state, his.id)) asTeam(state, his.id, () => state.inbox.unshift({
+        id: `tmpv${state.season}${ps.day}${p.id}`, day: state.day, season: state.season, from: 'Compliance', fromRole: his.school, resolved: false,
+        subject: `${mine.school} tampered with ${name}`, personId: p.id, personKind: 'player',
+        body: `${name} told us ${mine.school}'s staff reached out to him. We reported it, and ${fmtMoney(fine)} from their fine went into our NIL pool.`,
+        choices: [{ label: 'Good.', effects: [] }],
+      }));
+      continue;
+    }
+    if (rng.chance(odds.bite)) {
+      // he's in: he enters the portal with you out in front, but everyone else can chase him now too
+      const e = makeEntry(state, p, his.id, ps.day, nilSatisfaction(state, p) < 0.6 ? 'NIL money' : 'Fresh start', [0.9, 1.2]);
+      e.tampered = mine.id;
+      e.rel[mine.id] = 62;
+      e.known = true;
+      if (a.nil > 0) e.offers.push({ teamId: mine.id, nil: a.nil, years: 1, promise: null, day: ps.day });
+      ps.entries[p.id] = e;
+      removeFromTeam(state, p, `Entered transfer portal from ${his.school}`);
+      p.inPortal = true;
+      // rate him like the portal player closest to him in ability (re-ranking would reshuffle everyone's decision day)
+      const peer = Object.values(ps.entries).filter((x) => x.id !== p.id && state.players[x.id]).sort((x, y) => Math.abs(state.players[x.id].ovr - p.ovr) - Math.abs(state.players[y.id].ovr - p.ovr))[0];
+      if (peer) { e.stars = peer.stars; e.rank = peer.rank; }
+      e.decideDay = clamp(ps.day + rng.int(1, 2), ps.day + 1, ps.maxDays);
+      T.log.unshift({ day: ps.day, playerId: p.id, name, from: his.id, result: 'entered' });
+      feed(ps, { kind: 'user', text: `🤫 It worked: ${name} (${his.school}) is entering the portal, and you’re out in front. Now close the deal before someone else does.`, playerId: p.id, teamId: his.id, big: true });
+      if (isUser(state, his.id)) asTeam(state, his.id, () => state.inbox.unshift({
+        id: `tmpl${state.season}${ps.day}${p.id}`, day: state.day, season: state.season, from: `${p.first} ${p.last}`, fromRole: 'Transfer portal', resolved: false, priority: true,
+        subject: `${name} is entering the portal`, personId: p.id, personKind: 'player',
+        body: `${name} told the staff he's leaving. Word is another program got to him first. He's in the portal now; you can still make your pitch there.`,
+        choices: [{ label: 'We’ll see about that.', effects: [] }],
+      }));
+      continue;
+    }
+    T.log.unshift({ day: ps.day, playerId: p.id, name, from: his.id, result: 'refused' });
+    feed(ps, { kind: 'user', text: `${name}'s people passed. He’s staying at ${his.school}, and nobody’s the wiser.`, playerId: p.id, teamId: his.id });
+  }
+  T.log = T.log.slice(0, 30);
 }

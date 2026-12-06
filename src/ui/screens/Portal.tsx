@@ -5,8 +5,9 @@ import { PlayerFace, TeamLogo, TeamName, Ovr, Stars, Section, Empty, Bar, fmtMon
 import type { GameState, PortalEntry, PortalOffer, PortalFeedItem, Pos } from '../../engine/types';
 import {
   PORTAL_ACTIONS, retentionOdds, retentionChoose, entryOdds, userOffer, userNilRoom, visibleEntries, portalAction, portalMakeOffer,
-  portalWithdraw, answerCall, type PortalActionKey,
+  portalWithdraw, answerCall, type PortalActionKey, tamper, tamperOdds, tamperTargets, tamperState, rosterRoom, TAMPER_HOURS,
 } from '../../engine/portal';
+import { playerValue } from '../../engine/nil';
 import { teamPlayers, ROSTER_MAX } from '../../engine/team';
 import { fmtHeight } from '../../engine/player';
 import { teamAccent } from '../color';
@@ -154,7 +155,7 @@ function MeetingCard({ g, id, i }: { g: GameState; id: string; i: number }) {
 }
 
 // ================= Window =================
-type Tab = 'board' | 'targets' | 'commits';
+type Tab = 'board' | 'targets' | 'commits' | 'tamper';
 function WindowStage({ g }: { g: GameState }) {
   const ps = g.portal!;
   const [tab, setTab] = useState<Tab>('board');
@@ -170,12 +171,12 @@ function WindowStage({ g }: { g: GameState }) {
         <div className="card flush">
           <div className="row" style={{ padding: '14px 16px 10px' }}>
             <div className="tabs">
-              {([['board', `Big Board (${all.filter((e) => e.status === 'available').length})`], ['targets', `My Targets (${targets.length})`], ['commits', `Commitments (${all.filter((e) => e.status === 'committed').length})`]] as [Tab, string][]).map(([id, l]) => (
+              {([['board', `Big Board (${all.filter((e) => e.status === 'available').length})`], ['targets', `My Targets (${targets.length})`], ['commits', `Commitments (${all.filter((e) => e.status === 'committed').length})`], ['tamper', '🤫 Back Channels']] as [Tab, string][]).map(([id, l]) => (
                 <button key={id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{tab === id && <motion.div layoutId="ptab" className="tab-bg" />}<span>{l}</span></button>
               ))}
             </div>
           </div>
-          {tab === 'commits' ? <Commits g={g} onSel={setSel} /> : <Board g={g} list={tab === 'targets' ? targets : all.filter((e) => e.status === 'available')} sel={sel} onSel={setSel} targets={tab === 'targets'} />}
+          {tab === 'tamper' ? <BackChannels g={g} /> : tab === 'commits' ? <Commits g={g} onSel={setSel} /> : <Board g={g} list={tab === 'targets' ? targets : all.filter((e) => e.status === 'available')} sel={sel} onSel={setSel} targets={tab === 'targets'} />}
         </div>
         <div className="col" style={{ gap: 16, position: 'sticky', top: 0 }}>
           {sel && g.portal?.entries[sel] ? <PlayerPanel g={g} e={g.portal.entries[sel]} onClose={() => setSel(null)} /> : (
@@ -299,7 +300,7 @@ function Row({ g, e, i, active, onSel }: { g: GameState; e: PortalEntry; i: numb
         <PlayerFace p={p} size={38} team={from} bg="none" />
         <div style={{ flex: 2, minWidth: 150 }}>
           <div className="small b ellipsis">{p.first} {p.last} <Stars n={e.stars} /></div>
-          <div className="tiny muted ellipsis">{p.pos} · {p.cls} · {fmtHeight(p.height)} · {REASON_ICON[e.reason]} {e.reason}</div>
+          <div className="tiny muted ellipsis">{p.pos} · {p.cls} · {fmtHeight(p.height)} · {REASON_ICON[e.reason]} {e.reason}{e.follow && g.teams[e.follow] ? <span className="gold b"> · 🧳 following his coach to {g.teams[e.follow].abbr}</span> : null}{e.tampered === uid ? <span className="good b"> · 🤫 your back channel</span> : null}</div>
         </div>
         <div className="row" style={{ gap: 6, width: 112, minWidth: 0 }}>
           <TeamLogo team={from} size={20} />
@@ -572,5 +573,87 @@ export function PortalReportCard({ g }: { g: GameState }) {
         </div>
       </div>
     </Section>
+  );
+}
+
+/** tampering: quiet approaches to players who aren't in the portal. High reward, real risk. */
+function BackChannels({ g }: { g: GameState }) {
+  const ps = g.portal!;
+  const { mutate, toast } = useGame.getState();
+  const open = useGame((s) => s.open);
+  const [pos, setPos] = useState<Pos | 'ALL'>('ALL');
+  const [offers, setOffers] = useState<Record<string, number>>({});
+  const T = tamperState(g);
+  const targets = useMemo(() => tamperTargets(g), [g, ps.day, T.attempts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = targets.filter((p) => pos === 'ALL' || p.pos === pos).slice(0, 30);
+  const room = rosterRoom(g, g.user.teamId);
+  const nilRoom = userNilRoom(g);
+  const last = ps.day >= ps.maxDays;
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  const tone = (n: number, good: boolean) => (good ? (n >= 0.4 ? 'good' : n >= 0.2 ? 'gold' : 'bad') : (n >= 0.3 ? 'bad' : n >= 0.18 ? 'gold' : 'good'));
+  const go = (id: string, nil: number) => {
+    let r = { ok: false, msg: '' };
+    mutate((gg) => { r = tamper(gg, id, nil); });
+    toast(r.msg, r.ok ? 'good' : 'bad');
+    if (r.ok) sfx.click();
+  };
+  return (
+    <div style={{ padding: '0 16px 16px' }}>
+      <div className="card" style={{ padding: 12, marginBottom: 10, borderColor: 'rgba(255,93,93,.35)', background: 'rgba(255,93,93,.05)' }}>
+        <div className="small b">🤫 Tampering is against the rules.</div>
+        <div className="tiny muted" style={{ marginTop: 4 }}>Reach out to a player who isn't in the portal ({TAMPER_HOURS} portal hours, two a day). If his people bite, he enters the portal with you out in front, though other schools can chase him too. If his school finds out, you pay a fine to their collective, lose portal hours for the rest of the window, and take a hit with the media and your AD. Every approach makes the next one riskier, and a second strike shuts you down.</div>
+        <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+          <span className="pill">Approaches this spring: {T.attempts}</span>
+          <span className={`pill ${T.strikes ? 'bad' : 'good'}`}>Strikes: {T.strikes}/2</span>
+          <span className="pill">Waiting on: {T.pending.length}</span>
+          <span className={`pill ${room > 0 ? '' : 'bad'}`}>Roster spots: {Math.max(0, room)}</span>
+          {T.banned && <span className="pill bad">Shut down for this window</span>}
+        </div>
+      </div>
+      {T.log.length > 0 && (
+        <div className="col" style={{ gap: 2, marginBottom: 10 }}>
+          {T.log.slice(0, 5).map((l, i) => (
+            <div key={i} className="row tiny" style={{ gap: 8 }}>
+              <span className="muted" style={{ width: 44 }}>Day {l.day}</span>
+              <span style={{ flex: 1 }}>{l.name} <span className="muted">({g.teams[l.from]?.school})</span></span>
+              <span className={`b ${l.result === 'entered' ? 'good' : l.result === 'caught' ? 'bad' : 'muted'}`}>{l.result === 'entered' ? 'Entered the portal' : l.result === 'caught' ? `Caught · fined ${fmtMoneyShort(l.fine ?? 0)}` : 'Not interested'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="row" style={{ marginBottom: 8 }}>
+        <div className="seg">{(['ALL', 'PG', 'SG', 'SF', 'PF', 'C'] as const).map((x) => <button key={x} className={pos === x ? 'on' : ''} onClick={() => setPos(x)}>{x === 'ALL' ? 'All' : x}</button>)}</div>
+        <div className="spacer" />
+        <span className="tiny muted">{ps.hours}h left today · NIL room {fmtMoneyShort(nilRoom)}</span>
+      </div>
+      {!list.length && <Empty>Nobody worth the risk at that position.</Empty>}
+      {list.map((p) => {
+        const t = g.teams[p.teamId!];
+        const value = playerValue(g, p);
+        const nil = offers[p.id] ?? Math.round(Math.min(value, Math.max(0, nilRoom)) / 5000) * 5000;
+        const o = tamperOdds(g, p, nil);
+        const waiting = T.pending.some((x) => x.playerId === p.id);
+        const mpg = p.stats.gp ? p.stats.min / p.stats.gp : 0;
+        return (
+          <div key={p.id} className="row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
+            <div style={{ cursor: 'pointer' }} onClick={() => open({ kind: 'player', id: p.id })}><PlayerFace p={p} size={38} team={t} bg="none" /></div>
+            <div style={{ flex: '2 1 150px', minWidth: 0 }}>
+              <div className="small b ellipsis">{p.first} {p.last} <span className="tiny muted">{p.pos} · {p.cls}</span></div>
+              <div className="tiny muted ellipsis">{t.school} · {mpg.toFixed(0)} mpg · {p.morale < 50 ? 'unhappy' : p.morale < 65 ? 'restless' : 'content'}{t.coachChange ? ' · coach just left' : ''}</div>
+            </div>
+            <Ovr v={p.ovr} size="sm" />
+            <div style={{ width: 150 }}>
+              <div className="row tiny" style={{ justifyContent: 'space-between' }}><span className="muted">Offer</span><span className="mono">{fmtMoneyShort(nil)}</span></div>
+              <input type="range" min={0} max={Math.max(value * 2.5, 50000)} step={5000} value={nil} onChange={(e) => setOffers((x) => ({ ...x, [p.id]: +e.target.value }))} />
+            </div>
+            <div className="tiny" style={{ width: 96, lineHeight: 1.5 }}>
+              <div>Bites: <b className={tone(o.bite, true)}>{pct(o.bite)}</b></div>
+              <div>Caught: <b className={tone(o.caught, false)}>{pct(o.caught)}</b></div>
+            </div>
+            <button className="btn sm danger" disabled={waiting || !!T.banned || last} onClick={() => go(p.id, nil)}>{waiting ? 'Waiting…' : 'Reach out'}</button>
+          </div>
+        );
+      })}
+    </div>
   );
 }

@@ -9459,7 +9459,9 @@ function feed(ps, item2) {
 }
 function portalHoursMax(state) {
   const c = state.coaches[state.user.coachId];
-  return 24 + (c ? c.skills.portal * 2 : 0) + Math.round(staffEffects(state).portal * 2);
+  const base = 24 + (c ? c.skills.portal * 2 : 0) + Math.round(staffEffects(state).portal * 2);
+  const strikes = state.user.tamper?.season === state.season ? state.user.tamper.strikes : 0;
+  return Math.round(base * (strikes >= 2 ? 0.5 : strikes === 1 ? 0.75 : 1));
 }
 var RETENTION_QUOTES = {
   "Playing time": ["Coach, I played {mpg} minutes a night. I need to be on the floor.", "I didn\u2019t come here to watch. Where do I fit next year?"],
@@ -9482,7 +9484,18 @@ function openPortal(state) {
   forEachHuman(state, () => {
     state.user.retention = {};
   });
+  forEachHuman(state, () => bringFollowers(state, ps));
   const waves = [1, 2, 3, 4, 5];
+  const exodus = /* @__PURE__ */ new Map();
+  const severity = (t) => {
+    let v2 = exodus.get(t.id);
+    if (v2 == null) {
+      v2 = rng.weighted([0.5, 1, 1.7, 2.8], [28, 40, 22, 10]) * (t.exCoach?.how === "fired" ? 0.75 : 1.15);
+      exodus.set(t.id, v2);
+    }
+    return v2;
+  };
+  const left = /* @__PURE__ */ new Map();
   for (const p of Object.values(state.players)) {
     if (!p.teamId) continue;
     const team = state.teams[p.teamId];
@@ -9494,7 +9507,7 @@ function openPortal(state) {
     if (mpg < 6) pr += 0.14;
     if (p.morale < 55) pr += (55 - p.morale) / 100 * 0.9;
     if (nilSatisfaction(state, p) < 0.6) pr += p.traits.includes("mercenary") ? 0.22 : 0.1;
-    if (team.coachChange) pr += 0.18;
+    if (team.coachChange) pr += 0.16 * severity(team);
     if (p.ovr >= 68 && team.prestige < 45) pr += 0.28;
     else if (p.ovr >= 74 && team.prestige < 65) pr += 0.16;
     if (isUser(state, team.id)) {
@@ -9524,7 +9537,13 @@ function openPortal(state) {
     ps.entries[p.id] = makeEntry(state, p, team.id, day, reason, [0.85, 1.25]);
     removeFromTeam(state, p, `Entered transfer portal from ${team.school}`);
     p.inPortal = true;
+    if (team.coachChange) {
+      const l = left.get(team.id);
+      if (l) l.push(p);
+      else left.set(team.id, [p]);
+    }
   }
+  coachingFallout(state, ps, left);
   rankEntries(state, ps);
   forEachHuman(state, () => {
     ps.hoursMax = portalHoursMax(state);
@@ -9576,6 +9595,7 @@ function teamScore(state, e, teamId, offer) {
   let s = w.nil * nilS + w.pt * pt + w.win * winS + w.prestige * t.prestige + w.home * homeS + w.coach * coachS;
   if ((offer?.years ?? 1) >= 2) s += 2;
   if (teamId === e.from) s -= 8;
+  if (e.follow === teamId) s += 16;
   if (p.traits.includes("mercenary")) s += (nilS - 100) * 0.1;
   s += (hash6(`${e.seed}:${teamId}`) - 0.5) * 12;
   return s;
@@ -9856,6 +9876,7 @@ function advancePortalDay(state) {
     }
     ps.day++;
   }
+  forEachHuman(state, () => resolveTampering(state));
   revealDay(state);
   aiDay(state);
   releaseTopLists(state);
@@ -9874,6 +9895,182 @@ function sortDayFeed(ps) {
   const rest = ps.feed.filter((f) => f.day !== ps.day);
   today.sort((a, b) => pri[a.kind] - pri[b.kind]);
   ps.feed = [...today, ...rest];
+}
+function bringFollowers(state, ps) {
+  const f = state.user.followers;
+  state.user.followers = void 0;
+  if (!f) return;
+  const nu = state.teams[state.user.teamId], old = state.teams[f.from];
+  if (!nu || !old) return;
+  const came = [];
+  for (const x of f.list) {
+    const p = state.players[x.id];
+    if (!x.take || !p || p.teamId !== old.id) continue;
+    old.roster = old.roster.filter((id) => id !== p.id);
+    p.teamId = nu.id;
+    p.transfers++;
+    p.nil = { amount: Math.max(p.nil?.amount ?? 0, roundMoney(playerValue(state, p) * 0.7)), years: Math.max(1, p.nil?.years ?? 1) };
+    p.promise = null;
+    p.morale = 84;
+    p.num = 0;
+    p.history.push(`Transferred from ${old.school} to ${nu.school} (${state.season + 1})`);
+    nu.roster.push(p.id);
+    came.push(p);
+  }
+  if (!came.length) return;
+  const coach = state.coaches[state.user.coachId];
+  const names = came.map((p) => `${p.first} ${p.last}`);
+  feed(ps, { kind: "commit", text: `${names.join(", ")} ${came.length === 1 ? "follows" : "follow"} Coach ${coach?.last ?? ""} from ${old.school} to ${nu.school}.`, teamId: nu.id, big: true });
+  addNews(state, { kind: "portal", headline: came.length === 1 ? `${names[0]} follows ${coach?.last ?? "his coach"} to ${nu.school}` : `${came.length} ${old.school} players follow ${coach?.last ?? "their coach"} to ${nu.school}`, body: `${names.join(", ")} will transfer from ${old.school} to play for ${coach?.first ?? ""} ${coach?.last ?? ""} at ${nu.school}.`, teams: [nu.id, old.id], important: true });
+  addHeat(state, old.id, nu.id, 6 + came.length * 3, { kind: "portal", text: `${came.length === 1 ? names[0] : `${came.length} players`} followed Coach ${coach?.last ?? ""} from ${old.school} to ${nu.school}.` });
+}
+function coachingFallout(state, ps, left) {
+  for (const [teamId, players] of left) {
+    const team = state.teams[teamId];
+    const ex = team.exCoach;
+    if (!ex) continue;
+    if (players.length >= 4) {
+      const best = [...players].sort((a, b) => b.ovr - a.ovr).slice(0, 3).map((p) => `${p.first} ${p.last}`);
+      const how = ex.how === "fired" ? `the firing of ${ex.name}` : ex.how === "retired" ? `${ex.name}'s retirement` : `${ex.name}'s departure`;
+      addNews(state, { kind: "portal", headline: `Exodus at ${team.school}: ${players.length} players hit the portal`, body: `After ${how}, ${players.length} ${team.school} players have entered the transfer portal, including ${best.join(", ")}.`, teams: [teamId], important: players.length >= 6 || isUser(state, teamId) });
+      feed(ps, { kind: "enter", day: 1, text: `\u{1F6AA} Exodus at ${team.school}: ${players.length} players are leaving after ${how}.`, teamId, big: true });
+    }
+    if (!ex.to || ex.user) continue;
+    const dest = state.teams[ex.to];
+    if (!dest) continue;
+    let n = 0;
+    for (const p of [...players].sort((a, b) => b.ovr - a.ovr)) {
+      if (n >= 3 || p.ovr < dest.power - 12 || p.traits.includes("hometown")) continue;
+      if (!rng.chance(0.4)) continue;
+      const e = ps.entries[p.id];
+      e.follow = dest.id;
+      e.rel[dest.id] = 70;
+      e.offers.push({ teamId: dest.id, nil: roundMoney(e.ask * rng.range(0.85, 1.05)), years: 1, promise: null, day: 1 });
+      n++;
+      if (p.ovr >= 70) feed(ps, { kind: "leak", day: e.enterDay, text: `Sources: ${p.first} ${p.last} is expected to follow ${ex.name} from ${team.school} to ${dest.school}.`, playerId: p.id, teamId: dest.id });
+    }
+  }
+}
+function tamperState(state) {
+  const t = state.user.tamper;
+  if (t && t.season === state.season) return t;
+  return state.user.tamper = { season: state.season, strikes: 0, attempts: 0, pending: [], log: [] };
+}
+function tamperOdds(state, p, nil) {
+  const mine = state.teams[state.user.teamId], his = p.teamId ? state.teams[p.teamId] : void 0;
+  if (!his) return { bite: 0, caught: 0 };
+  const T = tamperState(state);
+  const value = Math.max(5e3, playerValue(state, p));
+  let bite = 0.1 + (60 - p.morale) / 100 * 0.6 + (mine.prestige - his.prestige) / 100 * 0.45 + clamp((nil / value - 1) * 0.3, -0.25, 0.3);
+  if (nilSatisfaction(state, p) < 0.6) bite += 0.12;
+  if (his.coachChange) bite += 0.15;
+  const ahead = teamPlayers(state, mine.id).filter((x) => x.pos === p.pos && x.ovr >= p.ovr - 1).length;
+  bite += ahead === 0 ? 0.08 : ahead >= 2 ? -0.08 : 0;
+  if (p.traits.includes("mercenary")) bite += 0.15;
+  if (p.traits.includes("loyal")) bite *= 0.3;
+  if (p.traits.includes("hometown")) bite *= 0.7;
+  let caught = 0.12 + T.attempts * 0.06 + T.strikes * 0.12 + (his.prestige >= 70 ? 0.06 : 0) + (p.ovr >= 78 ? 0.05 : 0);
+  if (p.traits.includes("loyal")) caught += 0.18;
+  if (isUser(state, his.id)) caught += 0.08;
+  const coach = state.coaches[state.user.coachId];
+  caught -= (coach?.skills.portal ?? 0) * 8e-3;
+  return { bite: clamp(bite, 0.03, 0.8), caught: clamp(caught, 0.05, 0.75) };
+}
+function resolveTampering(state) {
+  const T = state.user.tamper;
+  const ps = state.portal;
+  if (!T || T.season !== state.season || !ps || !T.pending.length) return;
+  const mine = state.teams[state.user.teamId];
+  const coach = state.coaches[state.user.coachId];
+  const pending = T.pending;
+  T.pending = [];
+  for (const a of pending) {
+    const p = state.players[a.playerId];
+    if (!p || !p.teamId || p.teamId === mine.id || p.inPortal) continue;
+    const his = state.teams[p.teamId];
+    const name2 = `${p.first} ${p.last}`;
+    const odds = tamperOdds(state, p, a.nil);
+    if (rng.chance(odds.caught)) {
+      T.strikes++;
+      const fine = roundMoney(Math.max(5e4, mine.nilBudget * (T.strikes >= 2 ? 0.2 : 0.1)));
+      mine.nilBudget = Math.max(0, mine.nilBudget - fine);
+      his.nilBudget += fine;
+      if (coach) {
+        coach.mediaRep = clamp(coach.mediaRep - 8, 0, 100);
+        coach.jobSecurity = clamp(coach.jobSecurity - (T.strikes >= 2 ? 12 : 7), 0, 100);
+        coach.reputation = clamp(coach.reputation - 3, 0, 100);
+      }
+      ps.hours = 0;
+      if (T.strikes >= 2) T.banned = true;
+      p.morale = clamp(p.morale + 6, 0, 100);
+      T.log.unshift({ day: ps.day, playerId: p.id, name: name2, from: his.id, result: "caught", fine });
+      addHeat(state, his.id, mine.id, 16, { kind: "portal", text: `${his.school} accused ${mine.school} of tampering with ${name2}.` });
+      addNews(state, { kind: "portal", headline: `${his.school} accuses ${mine.school} of tampering with ${name2}`, body: `${his.school} says ${mine.school}'s staff contacted ${name2} while he was still on its roster. ${mine.school} has been fined ${fmtMoney(fine)}, paid to ${his.school}'s collective.${T.strikes >= 2 ? " It is the second allegation this offseason, and the NCAA has opened an inquiry." : ""}`, teams: [mine.id, his.id], important: true, personId: p.id, personKind: "player" });
+      feed(ps, { kind: "user", text: `\u{1F6A8} Caught: ${his.school} reported your approach to ${name2}. Fined ${fmtMoney(fine)}, and compliance is cutting your portal hours for the rest of the window${T.banned ? ". No more approaches this spring" : ""}.`, playerId: p.id, teamId: his.id, big: true });
+      state.inbox.unshift({
+        id: `tmp${state.season}${ps.day}${p.id}`,
+        day: state.day,
+        season: state.season,
+        from: "Athletic Director",
+        fromRole: mine.school,
+        resolved: false,
+        priority: true,
+        subject: `Tampering allegation: ${name2}`,
+        body: `${his.school} filed a complaint about our contact with ${name2}. It cost us ${fmtMoney(fine)}, and I had to take a very unpleasant phone call.${T.banned ? " That\u2019s twice. You\u2019re done making calls like that this spring." : " Don\u2019t let there be a second one."}`,
+        choices: [{ label: "Understood.", effects: [] }]
+      });
+      if (isUser(state, his.id)) asTeam(state, his.id, () => state.inbox.unshift({
+        id: `tmpv${state.season}${ps.day}${p.id}`,
+        day: state.day,
+        season: state.season,
+        from: "Compliance",
+        fromRole: his.school,
+        resolved: false,
+        subject: `${mine.school} tampered with ${name2}`,
+        personId: p.id,
+        personKind: "player",
+        body: `${name2} told us ${mine.school}'s staff reached out to him. We reported it, and ${fmtMoney(fine)} from their fine went into our NIL pool.`,
+        choices: [{ label: "Good.", effects: [] }]
+      }));
+      continue;
+    }
+    if (rng.chance(odds.bite)) {
+      const e = makeEntry(state, p, his.id, ps.day, nilSatisfaction(state, p) < 0.6 ? "NIL money" : "Fresh start", [0.9, 1.2]);
+      e.tampered = mine.id;
+      e.rel[mine.id] = 62;
+      e.known = true;
+      if (a.nil > 0) e.offers.push({ teamId: mine.id, nil: a.nil, years: 1, promise: null, day: ps.day });
+      ps.entries[p.id] = e;
+      removeFromTeam(state, p, `Entered transfer portal from ${his.school}`);
+      p.inPortal = true;
+      const peer = Object.values(ps.entries).filter((x) => x.id !== p.id && state.players[x.id]).sort((x, y) => Math.abs(state.players[x.id].ovr - p.ovr) - Math.abs(state.players[y.id].ovr - p.ovr))[0];
+      if (peer) {
+        e.stars = peer.stars;
+        e.rank = peer.rank;
+      }
+      e.decideDay = clamp(ps.day + rng.int(1, 2), ps.day + 1, ps.maxDays);
+      T.log.unshift({ day: ps.day, playerId: p.id, name: name2, from: his.id, result: "entered" });
+      feed(ps, { kind: "user", text: `\u{1F92B} It worked: ${name2} (${his.school}) is entering the portal, and you\u2019re out in front. Now close the deal before someone else does.`, playerId: p.id, teamId: his.id, big: true });
+      if (isUser(state, his.id)) asTeam(state, his.id, () => state.inbox.unshift({
+        id: `tmpl${state.season}${ps.day}${p.id}`,
+        day: state.day,
+        season: state.season,
+        from: `${p.first} ${p.last}`,
+        fromRole: "Transfer portal",
+        resolved: false,
+        priority: true,
+        subject: `${name2} is entering the portal`,
+        personId: p.id,
+        personKind: "player",
+        body: `${name2} told the staff he's leaving. Word is another program got to him first. He's in the portal now; you can still make your pitch there.`,
+        choices: [{ label: "We\u2019ll see about that.", effects: [] }]
+      }));
+      continue;
+    }
+    T.log.unshift({ day: ps.day, playerId: p.id, name: name2, from: his.id, result: "refused" });
+    feed(ps, { kind: "user", text: `${name2}'s people passed. He\u2019s staying at ${his.school}, and nobody\u2019s the wiser.`, playerId: p.id, teamId: his.id });
+  }
+  T.log = T.log.slice(0, 30);
 }
 
 // src/engine/radio.ts
@@ -12199,6 +12396,7 @@ function runCarousel(state) {
       c.teamId = null;
       t.coachId = "";
       t.coachChange = true;
+      t.exCoach = { name: `${c.first} ${c.last}`, how: retire ? "retired" : "fired" };
       vacancies.push(t);
     }
   }
@@ -12213,6 +12411,7 @@ function runCarousel(state) {
       const old = state.teams[hire.teamId];
       old.coachId = "";
       old.coachChange = true;
+      old.exCoach = { name: `${hire.first} ${hire.last}`, how: "moved", to: t.id };
       rivalryCoachMove(state, old.id, t.id, hire.last, false);
       lines.push(`${t.school} hires ${hire.first} ${hire.last} away from ${old.school}`);
       if (t.prestige >= 45) addNews(state, { kind: "coach", headline: `${t.school} hires ${old.school}'s ${hire.first} ${hire.last}`, body: `${hire.first} ${hire.last} (${hire.careerW}-${hire.careerL} career) leaves ${old.school} for ${t.school}.`, teams: [t.id, old.id], personId: hire.id, personKind: "coach" });
@@ -12267,6 +12466,8 @@ function takeJob(state, teamId) {
   state.coaches[repl.id] = repl;
   old.coachId = repl.id;
   old.coachChange = true;
+  old.exCoach = { name: `${coach.first} ${coach.last}`, how: wasFired ? "fired" : "moved", to: nu.id, user: true };
+  const followers = findFollowers(state, old, nu, wasFired);
   const prev = state.coaches[nu.coachId];
   if (prev && !prev.isUser) {
     coachExit(state, prev, "fired", nu.id);
@@ -12294,6 +12495,46 @@ function takeJob(state, teamId) {
   programBuild(state, nu.id);
   resetPlaybook(state);
   state.user.press = introPresser(state, { fromTeamId: old.id, fired: wasFired });
+  state.user.followers = followers.length ? { from: old.id, list: followers.map((id) => ({ id, take: true })) } : void 0;
+  if (followers.length) {
+    const names = followers.map((id) => state.players[id]).filter(Boolean).map((p) => `${p.first} ${p.last}`);
+    state.inbox.unshift({
+      id: `fol${state.season}${nu.id}`,
+      day: state.day,
+      season: state.season,
+      from: names[0],
+      fromRole: "Your former players",
+      resolved: false,
+      priority: true,
+      personId: followers[0],
+      personKind: "player",
+      subject: `${names.length === 1 ? `${names[0]} wants` : `${names.length} players want`} to follow you to ${nu.school}`,
+      body: `"Coach, wherever you go, I go." ${names.join(", ")} ${names.length === 1 ? "has" : "have"} told ${old.school} ${names.length === 1 ? "he intends" : "they intend"} to transfer and play for you at ${nu.school}. You decide who comes: each one takes a roster spot and brings his NIL deal with him. They join when the portal opens.`,
+      choices: [{ label: "Choose who comes", hint: "Opens Portal & Offseason", effects: [], goto: "offseason", result: "Pick who makes the trip on the Portal & Offseason page." }, { label: "Bring them all", effects: [], result: "They\u2019re packing their bags." }]
+    });
+  }
+}
+function findFollowers(state, old, nu, wasFired) {
+  const coach = state.coaches[state.user.coachId];
+  const captains = state.locker?.teamId === old.id ? state.locker.captains : [];
+  const bond = rng.weighted([0.35, 1, 1.9, 3.6], [24, 46, 22, 8]) * (wasFired ? 0.55 : 1);
+  const out = [];
+  for (const p of teamPlayers(state, old.id)) {
+    if (p.elig <= 1) continue;
+    if (p.ovr < nu.power - 13) continue;
+    const years = p.career.filter((c) => c.teamId === old.id).length;
+    let pr = 0.13 + (p.morale - 60) / 100 * 0.45 + Math.min(0.15, years * 0.05) + ((coach?.reputation ?? 50) - 50) / 100 * 0.25;
+    if (captains.includes(p.id)) pr += 0.12;
+    if (p.promise) pr += 0.05;
+    if (p.traits.includes("loyal")) pr *= 0.35;
+    if (p.traits.includes("hometown")) pr *= 0.5;
+    if (p.traits.includes("coachable")) pr *= 1.3;
+    if (p.traits.includes("mercenary")) pr *= 0.8;
+    if (nu.prestige > old.prestige + 8) pr *= 1.3;
+    else if (nu.prestige < old.prestige - 15) pr *= 0.45;
+    if (rng.chance(clamp(pr * bond, 0, 0.9))) out.push({ id: p.id, ovr: p.ovr });
+  }
+  return out.sort((a, b) => b.ovr - a.ovr).map((x) => x.id);
 }
 function doDeclarations(state) {
   finalizePoaching(state);
@@ -12449,6 +12690,7 @@ function newSeason(state) {
     t.srs = 0;
     t.wab = 0;
     t.coachChange = false;
+    t.exCoach = void 0;
     const conf2 = state.conferences.find((c) => c.id === t.conf);
     const coach = state.coaches[t.coachId];
     t.nilBudget = Math.round(nilBudgetFor(t, conf2, t.hype) * (1 + (coach?.skills.nil ?? 3) * 0.03) * (isHuman(state, t.id) ? asTeam(state, t.id, () => staffEffects(state).nilMul) : 1));

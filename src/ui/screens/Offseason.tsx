@@ -37,6 +37,7 @@ export function OffseasonScreen() {
         <div className="spacer" />
         <PhaseSteps phase={g.phase} />
       </div>
+      {(g.phase === 'seasonEnd' || g.phase === 'declarations') && <Followers g={g} />}
       {g.phase === 'seasonEnd' && <SeasonEnd />}
       {g.phase === 'declarations' && <Declarations />}
       {g.phase === 'portal' && <PortalHub />}
@@ -435,3 +436,45 @@ function Draft() {
   );
 }
 
+
+/** your old players who want to follow you to your new job: you pick who makes the trip */
+function Followers({ g }: { g: GameState }) {
+  const mutate = useGame((s) => s.mutate);
+  const open = useGame((s) => s.open);
+  const f = g.user.followers;
+  if (!f || !f.list.length) return null;
+  const nu = g.teams[g.user.teamId], old = g.teams[f.from];
+  const taking = f.list.filter((x) => x.take).length;
+  const returning = teamPlayers(g, nu.id).filter((p) => p.elig > 1).length;
+  const total = returning + taking;
+  return (
+    <div className="card glow" style={{ marginBottom: 16 }}>
+      <div className="card-head">
+        <div className="h3">🧳 They want to follow you to {nu.school}</div>
+        <span className={`pill ${total > ROSTER_MAX ? 'bad' : ''}`}>{returning} returning + {taking} following = {total}/{ROSTER_MAX}</span>
+      </div>
+      <div className="small muted" style={{ marginBottom: 10 }}>These {old.school} players told their school they'll transfer to play for you. Each one you bring takes a roster spot and keeps his NIL deal. They join when the portal opens; anyone you turn away stays at {old.school}.</div>
+      <div className="col" style={{ gap: 6 }}>
+        {f.list.map((x) => {
+          const p = g.players[x.id];
+          if (!p) return null;
+          return (
+            <div key={x.id} className="row booster-row" style={{ opacity: x.take ? 1 : 0.55 }}>
+              <div style={{ cursor: 'pointer' }} onClick={() => open({ kind: 'player', id: p.id })}><PlayerFace p={p} size={40} team={old} /></div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="b ellipsis">{p.first} {p.last} <span className="tiny muted">{p.pos} · {p.cls}</span></div>
+                <div className="tiny muted">{p.ovr} OVR · {p.pot} POT · NIL {p.nil ? fmtMoneyShort(p.nil.amount) : '—'}</div>
+              </div>
+              <Ovr v={p.ovr} size="sm" />
+              <div className="seg">
+                <button className={x.take ? 'on' : ''} onClick={() => mutate((gg) => { const y = gg.user.followers?.list.find((z) => z.id === x.id); if (y) y.take = true; })}>Bring him</button>
+                <button className={!x.take ? 'on' : ''} onClick={() => mutate((gg) => { const y = gg.user.followers?.list.find((z) => z.id === x.id); if (y) y.take = false; })}>Turn away</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {total > ROSTER_MAX && <div className="tiny bad" style={{ marginTop: 8 }}>That's more than {ROSTER_MAX} players. Your lowest-rated players will be released on signing day to make room.</div>}
+    </div>
+  );
+}

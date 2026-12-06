@@ -190,6 +190,8 @@ export interface Team {
   history: TeamSeasonHistory[];
   /** dynamic offseason flags */
   coachChange?: boolean;
+  /** the coach who just left (this offseason): who he was, how he left, and where he went */
+  exCoach?: { name: string; how: 'fired' | 'retired' | 'moved'; to?: string; user?: boolean };
   /** team chemistry 0-100 (computed weekly; older saves fill in on the first week) */
   chem?: number;
 }
@@ -586,6 +588,10 @@ export interface PortalEntry {
   known: boolean;
   /** hidden 'gut feel' per school, stable for the whole window */
   seed: number;
+  /** he wants to follow his old coach to this school */
+  follow?: string;
+  /** entered after a back-channel approach from this school */
+  tampered?: string;
 }
 export interface PortalFeedItem {
   day: number;
@@ -657,6 +663,10 @@ export interface UserState {
   achievements: string[];
   /** what the media remembers (older saves start without it) */
   pressMemory?: PressMemory;
+  /** players from your old school who want to follow you to your new job (you choose who comes) */
+  followers?: { from: string; list: { id: string; take: boolean }[] };
+  /** tampering: contacting players who aren't in the portal */
+  tamper?: TamperState;
   /** online leagues: a game you played live, waiting for the league to advance and make it official */
   pendingGame?: { gameId: string; day: number; season: number; box: BoxScore };
 }
@@ -1246,4 +1256,18 @@ export interface ProState {
   list: Record<string, ProCareer>;
   champs: { season: number; team: string }[];
   pipeline: Record<string, { nba: number; allStars: number; alumni: number }>;
+}
+
+// ---------------- tampering ----------------
+export interface TamperState {
+  season: number;
+  /** times you've been caught this offseason */
+  strikes: number;
+  /** approaches made this offseason (each one raises the odds of getting caught) */
+  attempts: number;
+  /** waiting for an answer (resolved when the portal day advances) */
+  pending: { playerId: string; nil: number }[];
+  log: { day: number; playerId: string; name: string; from: string; result: 'entered' | 'refused' | 'caught'; fine?: number }[];
+  /** caught twice: no more approaches this window */
+  banned?: boolean;
 }

@@ -244,6 +244,7 @@ function runCarousel(state: GameState): string[] {
       c.teamId = null;
       t.coachId = '';
       t.coachChange = true;
+      t.exCoach = { name: `${c.first} ${c.last}`, how: retire ? 'retired' : 'fired' };
       vacancies.push(t);
     }
   }
@@ -259,6 +260,7 @@ function runCarousel(state: GameState): string[] {
       const old = state.teams[hire.teamId!];
       old.coachId = '';
       old.coachChange = true;
+      old.exCoach = { name: `${hire.first} ${hire.last}`, how: 'moved', to: t.id };
       rivalryCoachMove(state, old.id, t.id, hire.last, false);
       lines.push(`${t.school} hires ${hire.first} ${hire.last} away from ${old.school}`);
       if (t.prestige >= 45) addNews(state, { kind: 'coach', headline: `${t.school} hires ${old.school}'s ${hire.first} ${hire.last}`, body: `${hire.first} ${hire.last} (${hire.careerW}-${hire.careerL} career) leaves ${old.school} for ${t.school}.`, teams: [t.id, old.id], personId: hire.id, personKind: 'coach' });
@@ -319,6 +321,8 @@ export function takeJob(state: GameState, teamId: string) {
   state.coaches[repl.id] = repl;
   old.coachId = repl.id;
   old.coachChange = true;
+  old.exCoach = { name: `${coach.first} ${coach.last}`, how: wasFired ? 'fired' : 'moved', to: nu.id, user: true };
+  const followers = findFollowers(state, old, nu, wasFired);
   // displaced coach at new team
   const prev = state.coaches[nu.coachId];
   if (prev && !prev.isUser) { coachExit(state, prev, 'fired', nu.id); delete state.coaches[prev.id]; }
@@ -341,6 +345,42 @@ export function takeJob(state: GameState, teamId: string) {
   programBuild(state, nu.id);
   resetPlaybook(state);
   state.user.press = introPresser(state, { fromTeamId: old.id, fired: wasFired });
+  state.user.followers = followers.length ? { from: old.id, list: followers.map((id) => ({ id, take: true })) } : undefined;
+  if (followers.length) {
+    const names = followers.map((id) => state.players[id]).filter(Boolean).map((p) => `${p.first} ${p.last}`);
+    state.inbox.unshift({
+      id: `fol${state.season}${nu.id}`, day: state.day, season: state.season, from: names[0], fromRole: 'Your former players', resolved: false, priority: true,
+      personId: followers[0], personKind: 'player',
+      subject: `${names.length === 1 ? `${names[0]} wants` : `${names.length} players want`} to follow you to ${nu.school}`,
+      body: `"Coach, wherever you go, I go." ${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} told ${old.school} ${names.length === 1 ? 'he intends' : 'they intend'} to transfer and play for you at ${nu.school}. You decide who comes: each one takes a roster spot and brings his NIL deal with him. They join when the portal opens.`,
+      choices: [{ label: 'Choose who comes', hint: 'Opens Portal & Offseason', effects: [], goto: 'offseason', result: 'Pick who makes the trip on the Portal & Offseason page.' }, { label: 'Bring them all', effects: [], result: 'They’re packing their bags.' }],
+    });
+  }
+}
+
+/** players at the old school who'd follow their coach to his new job */
+function findFollowers(state: GameState, old: Team, nu: Team, wasFired: boolean): string[] {
+  const coach = state.coaches[state.user.coachId];
+  const captains = state.locker?.teamId === old.id ? state.locker.captains : [];
+  // some locker rooms would run through a wall for their coach; some are glad to see him go
+  const bond = rng.weighted([0.35, 1, 1.9, 3.6], [24, 46, 22, 8]) * (wasFired ? 0.55 : 1);
+  const out: { id: string; ovr: number }[] = [];
+  for (const p of teamPlayers(state, old.id)) {
+    if (p.elig <= 1) continue; // out of eligibility
+    if (p.ovr < nu.power - 13) continue; // couldn't play at the new place
+    const years = p.career.filter((c) => c.teamId === old.id).length;
+    let pr = 0.13 + (p.morale - 60) / 100 * 0.45 + Math.min(0.15, years * 0.05) + ((coach?.reputation ?? 50) - 50) / 100 * 0.25;
+    if (captains.includes(p.id)) pr += 0.12;
+    if (p.promise) pr += 0.05;
+    if (p.traits.includes('loyal')) pr *= 0.35; // loyal to the school
+    if (p.traits.includes('hometown')) pr *= 0.5;
+    if (p.traits.includes('coachable')) pr *= 1.3;
+    if (p.traits.includes('mercenary')) pr *= 0.8;
+    if (nu.prestige > old.prestige + 8) pr *= 1.3; // a step up
+    else if (nu.prestige < old.prestige - 15) pr *= 0.45; // a step down
+    if (rng.chance(clamp(pr * bond, 0, 0.9))) out.push({ id: p.id, ovr: p.ovr });
+  }
+  return out.sort((a, b) => b.ovr - a.ovr).map((x) => x.id);
 }
 
 // ---------------- Declarations ----------------
@@ -512,6 +552,7 @@ export function newSeason(state: GameState) {
     t.record = emptyRecord();
     t.apRank = null; t.prevApRank = null; t.pollScore = 0; t.srs = 0; t.wab = 0;
     t.coachChange = false;
+    t.exCoach = undefined;
     const conf = state.conferences.find((c) => c.id === t.conf);
     const coach = state.coaches[t.coachId];
     t.nilBudget = Math.round(nilBudgetFor(t, conf, t.hype) * (1 + (coach?.skills.nil ?? 3) * 0.03) * (isHuman(state, t.id) ? asTeam(state, t.id, () => staffEffects(state).nilMul) : 1));

@@ -142,6 +142,16 @@ Production build: `npm run build`, then `npm run preview` (or host the `dist/` f
   - The **Staff auto-recruit** toggle lets your assistants work the portal for you.
 - **NBA Draft.** Early-entry decisions, then two rounds of picks. Producing pros boosts your program.
 
+### 🚪 Portal drama
+- **Coaching changes empty locker rooms.** When a coach is fired, retires or takes another job, every school reacts differently: a few players leave, or nearly everyone does. Big walkouts make the news ("Exodus at …: 8 players hit the portal").
+- **Players follow their coach.** When an AI coach moves up, some of his old players enter the portal leaning hard toward his new school.
+- **Your players follow you.** Take a new job and anywhere from none to most of your old roster asks to come along (usually one or two). You choose who makes the trip on the Portal & Offseason page; they arrive when the portal opens and keep their NIL deals.
+- **Tampering (Back Channels tab in the portal).** Reach out to a player who isn't in the portal:
+  - if his people bite, he enters the portal with you out in front, but other schools can chase him too
+  - if his school finds out, you pay a fine to their collective, lose portal hours for the rest of the window, and take a hit with the media and your AD
+  - every approach raises the odds of getting caught, and a second strike shuts you down for the window
+  - the odds of both are shown before you commit; answers come back the next portal day
+
 ### 🏗️ Program building: facilities and boosters
 - **Program Fund**, a separate pot from NIL, filled at the end of every season by annual donations, booster gifts and NCAA Tournament payouts (from $150K for the First Four up to $4M for a title). Every program starts with one year of donations.
 - **Seven facilities**, each with five levels. Upgrades take one season to open, or two for levels 4 and 5. Costs scale with the program, and you can run two projects at once.
