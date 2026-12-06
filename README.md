@@ -419,6 +419,7 @@ No logos ship with the game; they're trademarks of their schools. Teams without 
 
 **Team data mods.**
 - Put a `public/mods/teams.json` file in place to override names, colors, prestige, arenas and more for new dynasties. See [`public/mods/README.md`](public/mods/README.md) and `teams.example.json`.
+- **Logo packs** (Settings & Mods → Logos & Files): import one `.json` file with a logo for many teams (web links or embedded images), import a batch of image files named by team, export your logos as a pack to share, or remove them all. Logos are stored in your browser, and a logo that fails to load falls back to the generated badge. The game ships with generated badges only.
 - Or use the in-game **Team Editor**, which can apply edits to your current dynasty and import or export the same JSON.
 
 **Saves.** The game autosaves to your browser (IndexedDB). Use **Settings → Export Save File** to back up a dynasty or move it to another device, and **Import Save** on the title screen to load it.

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Section, TeamLogo, PlayerFace, Tabs, GeneratedBadge } from '../components/common';
 import { downloadJson, readJsonFile, validateSave, getTeamMods, setTeamMods, type TeamMods } from '../../store/persistence';
-import { saveUploadedLogo, removeUploadedLogo, uploadedLogoIds, fileToDataUrl, LOGO_DIR, onLogosChanged } from '../logos';
+import { saveUploadedLogo, removeUploadedLogo, uploadedLogoIds, fileToDataUrl, LOGO_DIR, onLogosChanged, importLogoPack, exportLogoPack, clearUploadedLogos } from '../logos';
 import { TEAMS } from '../../data/teams';
 import type { GameState, Team } from '../../engine/types';
 import { teamAccent } from '../color';
@@ -157,8 +157,46 @@ function Logos() {
     .sort((a, b) => a.school.localeCompare(b.school)), [g.teams, q, onlyCustom, uploaded]);
   const fileRef = useRef<HTMLInputElement>(null);
   const target = useRef<string>('');
+  const packRef = useRef<HTMLInputElement>(null);
+  const batchRef = useRef<HTMLInputElement>(null);
+  const [working, setWorking] = useState(false);
+  const importPack = async (f: File) => {
+    setWorking(true);
+    try {
+      const r = await importLogoPack(await readJsonFile(f), new Set(Object.keys(g.teams)));
+      toast(`Imported ${r.added} logo${r.added === 1 ? '' : 's'}${r.unknown ? ` · ${r.unknown} for teams not in this game` : ''}${r.bad ? ` · ${r.bad} skipped (not an image or https link)` : ''}.`, r.added ? 'good' : 'bad');
+    } catch { toast('That file is not a logo pack.', 'bad'); }
+    setWorking(false);
+  };
+  // image files named by team: duke.png, north-carolina.svg (or the school name: "Duke.png")
+  const importImages = async (files: File[]) => {
+    setWorking(true);
+    const norm = (x: string) => x.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const byName = new Map<string, string>();
+    for (const t of Object.values(g.teams)) { byName.set(t.id, t.id); byName.set(norm(t.school), t.id); byName.set(norm(t.abbr), t.id); }
+    let added = 0, missed = 0;
+    for (const f of files) {
+      const id = byName.get(norm(f.name.replace(/\.[^.]+$/, '')));
+      if (!id) { missed++; continue; }
+      try { await saveUploadedLogo(id, await fileToDataUrl(f, 256)); added++; } catch { missed++; }
+    }
+    toast(`Imported ${added} logo${added === 1 ? '' : 's'}${missed ? ` · ${missed} file${missed === 1 ? '' : 's'} didn't match a team` : ''}.`, added ? 'good' : 'bad');
+    setWorking(false);
+  };
   return (
     <div className="col" style={{ gap: 16 }}>
+      <Section title="Logo Packs" right={<span className="tiny muted">{uploaded.size} custom logo{uploaded.size === 1 ? '' : 's'} in this browser</span>}>
+        <div className="small muted" style={{ marginBottom: 10 }}>A logo pack is one file with a logo for many teams. Import one to dress up the whole league at once, or export yours to share with friends or move to another device. Logos are stored in this browser only.</div>
+        <div className="row wrap">
+          <button className="btn primary" disabled={working} onClick={() => packRef.current?.click()}>{working ? 'Importing…' : '⬆️ Import logo pack (.json)'}</button>
+          <button className="btn" disabled={working} onClick={() => batchRef.current?.click()}>🖼️ Import image files</button>
+          <button className="btn" disabled={!uploaded.size} onClick={() => { downloadJson('courtside-logo-pack.json', exportLogoPack()); toast('Logo pack exported.', 'good'); }}>⬇️ Export my logos as a pack</button>
+          <button className="btn danger" disabled={!uploaded.size || working} onClick={async () => { if (confirm(`Remove all ${uploaded.size} custom logos from this browser?`)) { await clearUploadedLogos(); toast('Custom logos removed.'); } }}>Remove all</button>
+        </div>
+        <input ref={packRef} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importPack(f); }} />
+        <input ref={batchRef} type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void importImages(fs); }} />
+        <div className="tiny muted" style={{ marginTop: 8 }}>Image files are matched by name: the team id (<code className="kbd">north-carolina.png</code>), the school (<code className="kbd">North Carolina.png</code>) or the abbreviation. A pack file looks like <code className="kbd">{'{ "logos": { "duke": "https://…/duke.png" } }'}</code>, with either web links or embedded images.</div>
+      </Section>
       <div className="grid g2">
         <Section title="Drop-in Logo Files">
           <div className="small" style={{ lineHeight: 1.7 }}>

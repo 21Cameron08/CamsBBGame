@@ -39,6 +39,7 @@ export function GeneratedBadge({ team, size }: { team: Pick<Team, 'id' | 'abbr' 
   );
 }
 
+const brokenLogos = new Set<string>();
 export function TeamLogo({ team, size = 32, className }: { team: Pick<Team, 'id' | 'abbr' | 'colors'> | undefined; size?: number; className?: string }) {
   const [, force] = useState(0);
   const [probed, setProbed] = useState<string | null>(null);
@@ -53,10 +54,12 @@ export function TeamLogo({ team, size = 32, className }: { team: Pick<Team, 'id'
     return () => { alive = false; };
   }, [id, up, known]);
   if (!team) return <span style={{ width: size, height: size, display: 'inline-block' }} />;
-  const src = up ?? known ?? probed;
+  const want = up ?? known ?? probed;
+  // a logo that won't load (offline, a dead link in a logo pack) falls back to the generated badge
+  const src = want && !brokenLogos.has(want) ? want : null;
   return (
     <span className={`logo-badge ${className ?? ''}`} style={{ width: size, height: size }}>
-      {src ? <img src={src} alt={team.abbr} width={size} height={size} style={{ objectFit: 'contain', width: size, height: size, filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' }} /> : <GeneratedBadge team={team} size={size} />}
+      {src ? <img src={src} alt={team.abbr} width={size} height={size} loading="lazy" decoding="async" onError={() => { brokenLogos.add(src); force((x) => x + 1); }} style={{ objectFit: 'contain', width: size, height: size, filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.35))' }} /> : <GeneratedBadge team={team} size={size} />}
     </span>
   );
 }

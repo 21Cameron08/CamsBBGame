@@ -79,6 +79,40 @@ export async function removeUploadedLogo(teamId: string) {
 }
 export function uploadedLogoIds(): string[] { return [...uploaded.keys()]; }
 
+// ---------------- logo packs: one file with a logo for many teams ----------------
+export interface LogoPack { format: 'courtside-logos'; version: 1; name?: string; logos: Record<string, string> }
+/** a logo is an embedded image or a secure web address */
+const okLogo = (v: unknown): v is string => typeof v === 'string' && v.length < 600_000 && (/^data:image\/(png|svg\+xml|webp|jpeg|gif);/i.test(v) || /^https:\/\/[^\s"'<>]+$/i.test(v));
+
+/** read a pack (or a plain { teamId: logo } map) and save every logo for a team this game knows */
+export async function importLogoPack(data: unknown, teamIds: Set<string>): Promise<{ added: number; unknown: number; bad: number }> {
+  const obj = data as { logos?: unknown } | null;
+  const map = (obj && typeof obj === 'object' && obj.logos && typeof obj.logos === 'object' ? obj.logos : obj) as Record<string, unknown> | null;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('not a logo pack');
+  let added = 0, unknown = 0, bad = 0;
+  const writes: Promise<void>[] = [];
+  for (const [id, v] of Object.entries(map)) {
+    if (!teamIds.has(id)) { unknown++; continue; }
+    if (!okLogo(v)) { bad++; continue; }
+    uploaded.set(id, v);
+    writes.push(set(`logo:${id}`, v));
+    added++;
+  }
+  if (!added && !unknown && !bad) throw new Error('empty logo pack');
+  await Promise.all(writes);
+  bump();
+  return { added, unknown, bad };
+}
+export function exportLogoPack(name?: string): LogoPack {
+  return { format: 'courtside-logos', version: 1, name, logos: Object.fromEntries([...uploaded.entries()].sort((a, b) => a[0].localeCompare(b[0]))) };
+}
+export async function clearUploadedLogos() {
+  const ids = [...uploaded.keys()];
+  uploaded.clear();
+  await Promise.all(ids.map((id) => del(`logo:${id}`)));
+  bump();
+}
+
 export function fileToDataUrl(file: File, maxSize = 256): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
