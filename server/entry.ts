@@ -4,14 +4,14 @@ import { BlobPreconditionFailedError, get, head, put } from '@vercel/blob';
 import { leagueHandlers, type Store } from './league';
 
 const store: Store = {
-  async get(path) {
+  async get(path, withEtag) {
     // the version tag comes from the storage API (the same place a conditional save checks it),
     // read before the body so a save in between can only make our write fail, never clobber it
-    const h = await head(path).catch(() => null);
-    if (!h) return null;
+    const h = withEtag ? await head(path).catch(() => null) : null;
+    if (withEtag && !h) return null;
     const r = await get(path, { access: 'private', useCache: false }).catch(() => null);
     if (!r || r.statusCode !== 200 || !r.stream) return null;
-    return { body: new Uint8Array(await new Response(r.stream).arrayBuffer()), etag: h.etag };
+    return { body: new Uint8Array(await new Response(r.stream).arrayBuffer()), etag: h?.etag ?? '' };
   },
   async put(path, body, ifMatch) {
     try {

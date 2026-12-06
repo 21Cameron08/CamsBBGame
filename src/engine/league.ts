@@ -5,7 +5,7 @@
 // The "current" coach's copy lives at the top level of the state, exactly like a single-player
 // game; withHuman() swaps another coach in, runs some code as him, and swaps back. AI logic asks
 // isHuman() so it leaves every human program alone.
-import type { GameState, InboxItem, LockerState, UserState } from './types';
+import type { GameState, InboxItem, LockerState, Recruit, UserState } from './types';
 
 /** the per-coach parts of the state */
 export interface PerCoach {
@@ -21,7 +21,14 @@ export interface PerCoach {
   portalUser?: { hours: number; hoursMax: number; calls: NonNullable<GameState['portal']>['calls']; lastResults?: NonNullable<GameState['portal']>['lastResults'] };
   /** his side of the offseason */
   osUser?: { signed: string[]; summary: string; achieved: number; securityDelta: number };
+  /** his private view of recruits: [scouting, this week's contacts, promised role] (only non-blank ones) */
+  recruitView?: Record<string, RecView>;
+  /** his private view of portal players: [day of last call, day of last zoom, knows his priorities] */
+  portalView?: Record<string, PortalView>;
 }
+type RecView = [number, Recruit['userWeek'], Recruit['userPromise']];
+type PortalView = [number, number, boolean];
+const blankWeek = (): Recruit['userWeek'] => ({ call: false, text: false, asst: false, hc: false, visit: false, scout: 0 });
 export interface HumanSlot { coachId: string; name: string; data?: PerCoach }
 export interface LeagueState { humans: HumanSlot[]; current: string }
 
@@ -34,6 +41,17 @@ function capture(state: GameState): PerCoach {
   for (const k of KEYS) (d as unknown as Record<string, unknown>)[k] = state[k];
   if (state.portal) d.portalUser = { hours: state.portal.hours, hoursMax: state.portal.hoursMax, calls: state.portal.calls, lastResults: state.portal.lastResults };
   if (state.offseason) d.osUser = { signed: state.offseason.signed, summary: state.offseason.summary, achieved: state.offseason.achieved, securityDelta: state.offseason.securityDelta };
+  const rv: Record<string, RecView> = {};
+  for (const r of Object.values(state.recruits)) {
+    const w = r.userWeek;
+    if (r.scouted || r.userPromise || w.call || w.text || w.asst || w.hc || w.visit || w.scout) rv[r.id] = [r.scouted, w, r.userPromise];
+  }
+  d.recruitView = rv;
+  if (state.portal) {
+    const pv: Record<string, PortalView> = {};
+    for (const e of Object.values(state.portal.entries)) if (e.known || e.userCall >= 0 || e.userZoom >= 0) pv[e.id] = [e.userCall, e.userZoom, e.known];
+    d.portalView = pv;
+  }
   return d;
 }
 function restore(state: GameState, d: PerCoach) {
@@ -43,6 +61,26 @@ function restore(state: GameState, d: PerCoach) {
     Object.assign(state.portal, p);
   }
   if (state.offseason) Object.assign(state.offseason, d.osUser ?? { signed: [], summary: '', achieved: 0, securityDelta: 0 });
+  const rv = d.recruitView ?? {};
+  for (const r of Object.values(state.recruits)) {
+    const v = rv[r.id];
+    if (v) { r.scouted = v[0]; r.userWeek = v[1]; r.userPromise = v[2]; }
+    else if (r.scouted || r.userPromise || r.userWeek.call || r.userWeek.text || r.userWeek.asst || r.userWeek.hc || r.userWeek.visit || r.userWeek.scout) { r.scouted = 0; r.userWeek = blankWeek(); r.userPromise = null; }
+  }
+  if (state.portal) {
+    const pv = d.portalView ?? {};
+    for (const e of Object.values(state.portal.entries)) {
+      const v = pv[e.id];
+      e.userCall = v ? v[0] : -1; e.userZoom = v ? v[1] : -1; e.known = v ? v[2] : false;
+    }
+  }
+}
+
+/** the role a human school promised a recruit (each coach's promises are his own) */
+export function promiseFor(state: GameState, r: Recruit, teamId: string): Recruit['userPromise'] {
+  if (teamId === state.user.teamId) return r.userPromise;
+  const slot = state.league?.humans.find((h) => h.data?.user.teamId === teamId);
+  return slot?.data?.recruitView?.[r.id]?.[2] ?? null;
 }
 
 /** every human coach id (single player: just you) */

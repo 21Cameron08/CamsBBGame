@@ -2476,6 +2476,7 @@ function injuryNews(state, p, teamId) {
 }
 
 // src/engine/league.ts
+var blankWeek = () => ({ call: false, text: false, asst: false, hc: false, visit: false, scout: 0 });
 var KEYS = ["user", "inbox", "staff", "development", "locker", "scheduling", "radio", "playbook"];
 function leagueOn(state) {
   return !!state.league && state.league.humans.length > 1;
@@ -2485,6 +2486,17 @@ function capture(state) {
   for (const k of KEYS) d[k] = state[k];
   if (state.portal) d.portalUser = { hours: state.portal.hours, hoursMax: state.portal.hoursMax, calls: state.portal.calls, lastResults: state.portal.lastResults };
   if (state.offseason) d.osUser = { signed: state.offseason.signed, summary: state.offseason.summary, achieved: state.offseason.achieved, securityDelta: state.offseason.securityDelta };
+  const rv = {};
+  for (const r of Object.values(state.recruits)) {
+    const w = r.userWeek;
+    if (r.scouted || r.userPromise || w.call || w.text || w.asst || w.hc || w.visit || w.scout) rv[r.id] = [r.scouted, w, r.userPromise];
+  }
+  d.recruitView = rv;
+  if (state.portal) {
+    const pv = {};
+    for (const e of Object.values(state.portal.entries)) if (e.known || e.userCall >= 0 || e.userZoom >= 0) pv[e.id] = [e.userCall, e.userZoom, e.known];
+    d.portalView = pv;
+  }
   return d;
 }
 function restore(state, d) {
@@ -2494,6 +2506,33 @@ function restore(state, d) {
     Object.assign(state.portal, p);
   }
   if (state.offseason) Object.assign(state.offseason, d.osUser ?? { signed: [], summary: "", achieved: 0, securityDelta: 0 });
+  const rv = d.recruitView ?? {};
+  for (const r of Object.values(state.recruits)) {
+    const v2 = rv[r.id];
+    if (v2) {
+      r.scouted = v2[0];
+      r.userWeek = v2[1];
+      r.userPromise = v2[2];
+    } else if (r.scouted || r.userPromise || r.userWeek.call || r.userWeek.text || r.userWeek.asst || r.userWeek.hc || r.userWeek.visit || r.userWeek.scout) {
+      r.scouted = 0;
+      r.userWeek = blankWeek();
+      r.userPromise = null;
+    }
+  }
+  if (state.portal) {
+    const pv = d.portalView ?? {};
+    for (const e of Object.values(state.portal.entries)) {
+      const v2 = pv[e.id];
+      e.userCall = v2 ? v2[0] : -1;
+      e.userZoom = v2 ? v2[1] : -1;
+      e.known = v2 ? v2[2] : false;
+    }
+  }
+}
+function promiseFor(state, r, teamId) {
+  if (teamId === state.user.teamId) return r.userPromise;
+  const slot = state.league?.humans.find((h2) => h2.data?.user.teamId === teamId);
+  return slot?.data?.recruitView?.[r.id]?.[2] ?? null;
 }
 function humanCoachIds(state) {
   return state.league?.humans.map((h2) => h2.coachId) ?? [state.user.coachId];
@@ -6857,7 +6896,7 @@ function interestOf(state, r, s, promise) {
   const team = state.teams[s.teamId];
   if (!team) return 0;
   const isUser2 = s.teamId === state.user.teamId;
-  const pr = isUser2 ? promise !== void 0 ? promise : r.userPromise : null;
+  const pr = isUser2 ? promise !== void 0 ? promise : r.userPromise : promiseFor(state, r, s.teamId);
   const appeal2 = teamAppeal(state, r, team, s.nilOffer, pr).total;
   return clamp(appeal2 * 0.55 + s.rel * 0.5 + (s.offered ? 5 : 0), 0, 100);
 }
@@ -7062,9 +7101,11 @@ function decideRecruits(state, week) {
   buildCommitCache(state);
   spotsCache.clear();
   const committed = [];
+  forEachHuman(state, () => {
+    for (const r of Object.values(state.recruits)) r.userWeek = { call: false, text: false, asst: false, hc: false, visit: false, scout: r.userWeek.scout };
+  });
   try {
     for (const r of Object.values(state.recruits)) {
-      r.userWeek = { call: false, text: false, asst: false, hc: false, visit: false, scout: r.userWeek.scout };
       if (r.committed) continue;
       const odds = recruitOdds(state, r);
       for (const s of r.schools) s.interest = odds.find((o) => o.teamId === s.teamId)?.interest ?? s.interest;
@@ -9804,7 +9845,7 @@ function advancePortalDay(state) {
   const ps = state.portal;
   ps.lastResults = [];
   if (ps.day === 0) {
-    finalizeRetention(state);
+    forEachHuman(state, () => finalizeRetention(state));
     ps.day = 1;
   } else {
     const final = ps.day >= ps.maxDays;
@@ -12316,6 +12357,7 @@ function doSigning(state) {
       continue;
     }
     const p = recruitToPlayer(r, t.id);
+    p.promise = promiseFor(state, r, t.id);
     const s = r.schools.find((x) => x.teamId === t.id);
     p.nil = { amount: s?.nilOffer ?? roundMoney(nilValue(p, t.market) * 0.6), years: 2 };
     p.history.push(`Signed with ${t.school} (Class of ${r.classYear}, No. ${r.rank} overall)`);
@@ -12910,8 +12952,8 @@ async function loadMeta(store2, id) {
   const r = await store2.get(`leagues/${id}/meta.json`);
   return r ? { meta: JSON.parse(dec2(r.body)), etag: r.etag } : null;
 }
-async function loadState(store2, id) {
-  const r = await store2.get(`leagues/${id}/state.json.gz`);
+async function loadState(store2, id, withEtag = false) {
+  const r = await store2.get(`leagues/${id}/state.json.gz`, withEtag);
   return r ? { state: JSON.parse(dec2(gunzipSync(r.body))), etag: r.etag } : null;
 }
 var packState = (s) => new Uint8Array(gzipSync(enc2(JSON.stringify(s)), { level: 6 }));
@@ -12961,6 +13003,17 @@ function mergeTurn(S2, U, coachId) {
     if (!ur) continue;
     const mine = ur.schools.find((x) => x.teamId === team);
     r.schools = [...r.schools.filter((x) => x.teamId !== team), ...mine ? [mine] : []];
+    r.scouted = ur.scouted;
+    r.userWeek = ur.userWeek;
+    r.userPromise = ur.userPromise;
+  }
+  for (const m of S2.realign?.moves ?? []) {
+    if (m.teamId !== team || m.status !== "pending") continue;
+    const um = U.realign?.moves.find((x) => x.id === m.id);
+    if (um && (um.status === "declined" || um.status === "pending")) {
+      m.status = um.status;
+      m.userChoice = um.userChoice;
+    }
   }
   if (S2.portal && U.portal) {
     for (const [id, e] of Object.entries(S2.portal.entries)) {
@@ -12969,16 +13022,40 @@ function mergeTurn(S2, U, coachId) {
       e.offers = [...e.offers.filter((o) => o.teamId !== team), ...ue.offers.filter((o) => o.teamId === team)];
       if (ue.rel?.[team] != null) e.rel[team] = ue.rel[team];
       if (ue.visits?.includes(team) && !e.visits.includes(team)) e.visits.push(team);
+      e.userCall = ue.userCall;
+      e.userZoom = ue.userZoom;
+      e.known = ue.known;
     }
   }
   return null;
 }
-function runTurn(S2) {
+function applyPlayedGames(S2) {
+  forEachHuman(S2, (teamId) => {
+    const pg = S2.user.pendingGame;
+    S2.user.pendingGame = void 0;
+    if (!pg || pg.season !== S2.season || pg.day !== S2.day) return;
+    const g = S2.schedule.find((x) => x.id === pg.gameId);
+    if (!g || g.played || g.day !== S2.day || g.home !== teamId && g.away !== teamId) return;
+    const opp = g.home === teamId ? g.away : g.home;
+    if (isHuman(S2, opp)) return;
+    const b = pg.box;
+    const ids = /* @__PURE__ */ new Set([...S2.teams[g.home].roster, ...S2.teams[g.away].roster]);
+    const okScore = (n) => typeof n === "number" && Number.isInteger(n) && n >= 20 && n <= 200;
+    if (!b || !okScore(b.hs) || !okScore(b.as) || b.hs === b.as || !Array.isArray(b.players) || b.players.length !== 2) return;
+    if (!b.players.every((side) => Array.isArray(side) && side.length >= 5 && side.every((p) => ids.has(p.id)))) return;
+    const pts = (i) => b.players[i].reduce((x, p) => x + (p.pts || 0), 0);
+    if (pts(0) !== b.hs || pts(1) !== b.as) return;
+    playGame(S2, g, b);
+  });
+}
+function runTurn(S2, mode = "day") {
   if (IN_SEASON6.includes(S2.phase)) {
     const startWeek = S2.calendar[S2.day]?.week ?? 0;
     for (let d = 0; d < 30; d++) {
+      applyPlayedGames(S2);
       processDay(S2);
       nextDay(S2);
+      if (mode === "day") break;
       if (S2.phase === "selection" || S2.phase === "seasonEnd") break;
       if ((S2.calendar[S2.day]?.week ?? 0) !== startWeek) break;
     }
@@ -12996,7 +13073,7 @@ function runTurn(S2) {
 function leagueHandlers(store2) {
   async function update(id, fn) {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const st = await loadState(store2, id), mt = await loadMeta(store2, id);
+      const st = await loadState(store2, id, true), mt = await loadMeta(store2, id);
       if (!st || !mt) return fail("No league with that code.", 404);
       const res = fn(st.state, mt.meta);
       if (res && res.status >= 400) return res;
@@ -13084,11 +13161,9 @@ function leagueHandlers(store2) {
           });
         }
         if (action === "ready" && request.method === "POST") {
-          const ready = u.searchParams.get("ready") === "1";
-          return update(id, (_s, meta) => {
-            meta.members.find((x) => x.coachId === me.coachId).ready = ready;
-            return null;
-          });
+          me.ready = u.searchParams.get("ready") === "1";
+          await store2.put(`leagues/${id}/meta.json`, JSON.stringify(mt.meta));
+          return json({ ok: true, meta: publicMeta(mt.meta) });
         }
         if (action === "job" && request.method === "POST") {
           const teamId = u.searchParams.get("teamId") ?? "";
@@ -13105,8 +13180,9 @@ function leagueHandlers(store2) {
           const allReady = mt.meta.members.every((m) => m.ready);
           if (!allReady && me.coachId !== mt.meta.commissioner) return fail("Waiting on every coach to click Ready (or the commissioner).", 403);
           let label = "";
+          const mode = u.searchParams.get("mode") === "week" ? "week" : "day";
           const res = await update(id, (s, meta) => {
-            const out = runTurn(s);
+            const out = runTurn(s, mode);
             if (out.startsWith("waiting:")) {
               const who = meta.members.find((m) => m.coachId === out.slice(8));
               return fail(`Waiting on ${who?.name ?? "a coach"} to accept a job offer.`, 409);
@@ -13131,12 +13207,12 @@ function leagueHandlers(store2) {
 
 // server/entry.ts
 var store = {
-  async get(path) {
-    const h2 = await head2(path).catch(() => null);
-    if (!h2) return null;
+  async get(path, withEtag) {
+    const h2 = withEtag ? await head2(path).catch(() => null) : null;
+    if (withEtag && !h2) return null;
     const r = await get(path, { access: "private", useCache: false }).catch(() => null);
     if (!r || r.statusCode !== 200 || !r.stream) return null;
-    return { body: new Uint8Array(await new Response(r.stream).arrayBuffer()), etag: h2.etag };
+    return { body: new Uint8Array(await new Response(r.stream).arrayBuffer()), etag: h2?.etag ?? "" };
   },
   async put(path, body, ifMatch) {
     try {

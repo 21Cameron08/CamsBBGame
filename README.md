@@ -200,11 +200,12 @@ Production build: `npm run build`, then `npm run preview` (or host the `dist/` f
 
 ### 🌐 Online leagues (on the Vercel version)
 - **Play a dynasty with friends.** Start a league from any dynasty (Online League in the sidebar) and share the 6-letter code. Friends join from the title screen by picking a school and naming their coach, up to 8 coaches.
-- **Turn-based weeks:**
-  1. Load the new week. Your games, press conferences and news arrive.
+- **Day-by-day turns:**
+  1. A new day loads by itself (the game checks on every page). Yesterday's results, press conferences and news arrive.
   2. Make your moves: recruiting, lineup, practice, NIL and your Office.
-  3. Submit your turn and click Ready.
-  4. The commissioner advances once everyone is ready (or forces it), and the server plays everyone's games.
+  3. On game days, play your game live yourself, or let the server sim it with your lineup and game plan. Head-to-head games between two coaches are always played by the server.
+  4. Submit your turn from the top bar.
+  5. The commissioner advances one day once everyone is ready (or forces it, or sims to the next week).
 - every coach has their own Office, staff, locker room, recruiting board, press conferences, Awards Night, portal, season review and job offers
 - coaches can play at the same time: the server only takes what belongs to each coach, and turns from an older week are refused
 - your league membership key lives in your browser, and **☁️ Cloud Saves** (Settings → Saves, or the title screen) keep single-player dynasties in sync across devices

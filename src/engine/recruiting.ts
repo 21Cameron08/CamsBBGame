@@ -7,7 +7,7 @@ import { teamPlayers, ROSTER_MAX, confTierOf } from './team';
 import { staffEffects } from './staff';
 import { academicBonus } from './facilities';
 import { nbaCount, pipelineBonus } from './pros';
-import { asTeam, isHuman } from './league';
+import { asTeam, forEachHuman, isHuman, promiseFor } from './league';
 
 export const RECRUIT_ACTIONS = {
   text: { label: 'Text', hours: 1, pts: 2.5, desc: 'Quick check-in. Small relationship boost.' },
@@ -227,7 +227,7 @@ export function interestOf(state: GameState, r: Recruit, s: RecruitSchool, promi
   const team = state.teams[s.teamId];
   if (!team) return 0;
   const isUser = s.teamId === state.user.teamId;
-  const pr = isUser ? (promise !== undefined ? promise : r.userPromise) : null;
+  const pr = isUser ? (promise !== undefined ? promise : r.userPromise) : promiseFor(state, r, s.teamId);
   const appeal = teamAppeal(state, r, team, s.nilOffer, pr).total;
   return clamp(appeal * 0.55 + s.rel * 0.5 + (s.offered ? 5 : 0), 0, 100);
 }
@@ -554,9 +554,10 @@ export function decideRecruits(state: GameState, week: number): Recruit[] {
   buildCommitCache(state);
   spotsCache.clear();
   const committed: Recruit[] = [];
+  // a new week: every coach can contact each recruit again
+  forEachHuman(state, () => { for (const r of Object.values(state.recruits)) r.userWeek = { call: false, text: false, asst: false, hc: false, visit: false, scout: r.userWeek.scout }; });
   try {
     for (const r of Object.values(state.recruits)) {
-      r.userWeek = { call: false, text: false, asst: false, hc: false, visit: false, scout: r.userWeek.scout };
       if (r.committed) continue;
       const odds = recruitOdds(state, r);
       for (const s of r.schools) s.interest = odds.find((o) => o.teamId === s.teamId)?.interest ?? s.interest;

@@ -29,7 +29,7 @@ import { planRealignment, applyRealignment } from './realignment';
 import { seasonDonations, openFacilities, programBuild, aiFacilities } from './facilities';
 import { TEAMS } from '../data/teams';
 import { chemistryNewSeason, chemistrySeasonEnd } from './chemistry';
-import { asTeam, forEachHuman, humanTeamIds, isHuman } from './league';
+import { asTeam, forEachHuman, humanTeamIds, isHuman, promiseFor } from './league';
 import { addPro, ensurePros, proSeason } from './pros';
 
 const NCAA_BONUS: Record<string, number> = { Champion: 30, 'Runner-up': 22, 'Final Four': 18, 'Elite Eight': 12, 'Sweet 16': 8, 'Round of 32': 4, 'Round of 64': 1, 'First Four': 0.5 };
@@ -407,6 +407,7 @@ export function doSigning(state: GameState) {
     // AI programs drop overflow commits; the user's signees always make it (the roster trim below makes room)
     if (!t || (roomFor(t.id) <= 0 && !isHuman(state, t.id))) { delete state.recruits[r.id]; continue; }
     const p = recruitToPlayer(r, t.id);
+    p.promise = promiseFor(state, r, t.id);
     const s = r.schools.find((x) => x.teamId === t.id);
     p.nil = { amount: s?.nilOffer ?? roundMoney(nilValue(p, t.market) * 0.6), years: 2 };
     p.history.push(`Signed with ${t.school} (Class of ${r.classYear}, No. ${r.rank} overall)`);

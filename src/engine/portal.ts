@@ -659,7 +659,7 @@ export function advancePortalDay(state: GameState): 'open' | 'closed' {
   const ps = state.portal!;
   ps.lastResults = [];
   if (ps.day === 0) {
-    finalizeRetention(state);
+    forEachHuman(state, () => finalizeRetention(state));
     ps.day = 1;
   } else {
     const final = ps.day >= ps.maxDays;

@@ -8,17 +8,18 @@
 // is ready (or the commissioner says so) the server sims one week, or one offseason step.
 import { gzipSync, gunzipSync } from 'node:zlib';
 import type { GameState, Recruit } from '../src/engine/types';
-import { processDay, nextDay } from '../src/engine/season';
+import { processDay, nextDay, playGame } from '../src/engine/season';
 import { advanceOffseason, takeJob } from '../src/engine/offseason';
 import { addHumanCoach } from '../src/engine/world';
-import { ensureLeague, humanCoachIds, isHuman, switchHuman } from '../src/engine/league';
+import { ensureLeague, forEachHuman, humanCoachIds, isHuman, switchHuman } from '../src/engine/league';
 import { ARCHETYPE_INFO } from '../src/engine/coach';
 import type { CoachArchetype } from '../src/engine/types';
 
 // ---------------- storage ----------------
 export interface Stored { body: Uint8Array; etag: string }
 export interface Store {
-  get(path: string): Promise<Stored | null>;
+  /** read; etag is only needed (and only looked up) when the caller will save conditionally */
+  get(path: string, withEtag?: boolean): Promise<Stored | null>;
   /** write; with ifMatch, fails (returns false) if someone else wrote first */
   put(path: string, body: Uint8Array | string, ifMatch?: string): Promise<boolean>;
 }
@@ -52,8 +53,8 @@ async function loadMeta(store: Store, id: string): Promise<{ meta: Meta; etag: s
   const r = await store.get(`leagues/${id}/meta.json`);
   return r ? { meta: JSON.parse(dec(r.body)) as Meta, etag: r.etag } : null;
 }
-async function loadState(store: Store, id: string): Promise<{ state: GameState; etag: string } | null> {
-  const r = await store.get(`leagues/${id}/state.json.gz`);
+async function loadState(store: Store, id: string, withEtag = false): Promise<{ state: GameState; etag: string } | null> {
+  const r = await store.get(`leagues/${id}/state.json.gz`, withEtag);
   return r ? { state: JSON.parse(dec(gunzipSync(r.body))) as GameState, etag: r.etag } : null;
 }
 const packState = (s: GameState) => new Uint8Array(gzipSync(enc(JSON.stringify(s)), { level: 6 }));
@@ -90,12 +91,19 @@ export function mergeTurn(S: GameState, U: GameState, coachId: string): string |
   for (const id of S.teams[team].roster) if (U.players[id]) S.players[id] = U.players[id];
   for (const id of oldRoster) if (!S.teams[team].roster.includes(id)) { if (U.players[id]) S.players[id] = U.players[id]; else delete S.players[id]; }
   if (U.build?.[team]) (S.build ??= {})[team] = U.build[team];
-  // his recruiting effort
+  // his recruiting effort, scouting, weekly contacts and promises
   for (const [id, r] of Object.entries(S.recruits)) {
     const ur: Recruit | undefined = U.recruits[id];
     if (!ur) continue;
     const mine = ur.schools.find((x) => x.teamId === team);
     r.schools = [...r.schools.filter((x) => x.teamId !== team), ...(mine ? [mine] : [])];
+    r.scouted = ur.scouted; r.userWeek = ur.userWeek; r.userPromise = ur.userPromise;
+  }
+  // his answer to a conference invitation
+  for (const m of S.realign?.moves ?? []) {
+    if (m.teamId !== team || m.status !== 'pending') continue;
+    const um = U.realign?.moves.find((x) => x.id === m.id);
+    if (um && (um.status === 'declined' || um.status === 'pending')) { m.status = um.status; m.userChoice = um.userChoice; }
   }
   // his portal pursuit
   if (S.portal && U.portal) {
@@ -105,18 +113,42 @@ export function mergeTurn(S: GameState, U: GameState, coachId: string): string |
       e.offers = [...e.offers.filter((o) => o.teamId !== team), ...ue.offers.filter((o) => o.teamId === team)];
       if (ue.rel?.[team] != null) e.rel[team] = ue.rel[team];
       if (ue.visits?.includes(team) && !e.visits.includes(team)) e.visits.push(team);
+      e.userCall = ue.userCall; e.userZoom = ue.userZoom; e.known = ue.known;
     }
   }
   return null;
 }
 
-/** one turn: a week of the season, or one offseason step */
-export function runTurn(S: GameState): string {
+/** games coaches played live on their own device become official (the server checks they're plausible) */
+function applyPlayedGames(S: GameState) {
+  forEachHuman(S, (teamId) => {
+    const pg = S.user.pendingGame;
+    S.user.pendingGame = undefined;
+    if (!pg || pg.season !== S.season || pg.day !== S.day) return;
+    const g = S.schedule.find((x) => x.id === pg.gameId);
+    if (!g || g.played || g.day !== S.day || (g.home !== teamId && g.away !== teamId)) return;
+    const opp = g.home === teamId ? g.away : g.home;
+    if (isHuman(S, opp)) return; // head-to-head games are always played by the server
+    const b = pg.box;
+    const ids = new Set([...S.teams[g.home].roster, ...S.teams[g.away].roster]);
+    const okScore = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 20 && n <= 200;
+    if (!b || !okScore(b.hs) || !okScore(b.as) || b.hs === b.as || !Array.isArray(b.players) || b.players.length !== 2) return;
+    if (!b.players.every((side) => Array.isArray(side) && side.length >= 5 && side.every((p) => ids.has(p.id)))) return;
+    const pts = (i: number) => b.players[i].reduce((x, p) => x + (p.pts || 0), 0);
+    if (pts(0) !== b.hs || pts(1) !== b.as) return;
+    playGame(S, g, b);
+  });
+}
+
+/** one turn: a day (or the rest of the week) of the season, or one offseason step */
+export function runTurn(S: GameState, mode: 'day' | 'week' = 'day'): string {
   if (IN_SEASON.includes(S.phase)) {
     const startWeek = S.calendar[S.day]?.week ?? 0;
     for (let d = 0; d < 30; d++) {
+      applyPlayedGames(S);
       processDay(S);
       nextDay(S);
+      if (mode === 'day') break;
       if (S.phase === 'selection' || S.phase === 'seasonEnd') break;
       if ((S.calendar[S.day]?.week ?? 0) !== startWeek) break;
     }
@@ -138,7 +170,7 @@ export function leagueHandlers(store: Store) {
   /** load, change and save the world and the metadata, retrying if someone else saved first */
   async function update(id: string, fn: (s: GameState, meta: Meta) => Response | null): Promise<Response> {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const st = await loadState(store, id), mt = await loadMeta(store, id);
+      const st = await loadState(store, id, true), mt = await loadMeta(store, id);
       if (!st || !mt) return fail('No league with that code.', 404);
       const res = fn(st.state, mt.meta);
       if (res && res.status >= 400) return res;
@@ -235,9 +267,11 @@ export function leagueHandlers(store: Store) {
           });
         }
 
+        // just the ready flag: no need to rewrite the world
         if (action === 'ready' && request.method === 'POST') {
-          const ready = u.searchParams.get('ready') === '1';
-          return update(id, (_s, meta) => { meta.members.find((x) => x.coachId === me.coachId)!.ready = ready; return null; });
+          me.ready = u.searchParams.get('ready') === '1';
+          await store.put(`leagues/${id}/meta.json`, JSON.stringify(mt.meta));
+          return json({ ok: true, meta: publicMeta(mt.meta) });
         }
 
         // take a job offer after being fired (or a better job)
@@ -258,8 +292,9 @@ export function leagueHandlers(store: Store) {
           const allReady = mt.meta.members.every((m) => m.ready);
           if (!allReady && me.coachId !== mt.meta.commissioner) return fail('Waiting on every coach to click Ready (or the commissioner).', 403);
           let label = '';
+          const mode = u.searchParams.get('mode') === 'week' ? 'week' : 'day';
           const res = await update(id, (s, meta) => {
-            const out = runTurn(s);
+            const out = runTurn(s, mode);
             if (out.startsWith('waiting:')) {
               const who = meta.members.find((m) => m.coachId === out.slice(8));
               return fail(`Waiting on ${who?.name ?? 'a coach'} to accept a job offer.`, 409);

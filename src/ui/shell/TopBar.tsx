@@ -9,7 +9,11 @@ import { sfx } from '../sound';
 export function TopBar() {
   const g = useGame((s) => s.game)!;
   useGame((s) => s.tick);
-  const busy = useGame((s) => s.busy);
+  const simBusy = useGame((s) => s.busy);
+  const onlineBusy = useGame((s) => s.onlineBusy);
+  const busy = simBusy || !!onlineBusy;
+  useGame((s) => s.onlineMeta);
+  useOnlinePoll();
   const team = g.teams[g.user.teamId];
   const conf = g.conferences.find((c) => c.id === team.conf);
   const { main, extra } = advanceActions(g);
@@ -58,4 +62,17 @@ export function TopBar() {
       </div>
     </header>
   );
+}
+
+/** online leagues: check for a new day every 30 seconds while the tab is visible */
+function useOnlinePoll() {
+  const league = useGame((s) => s.online?.league);
+  useEffect(() => {
+    if (!league) return;
+    const check = () => { if (document.visibilityState === 'visible') void useGame.getState().refreshOnline({ quiet: true }); };
+    check();
+    const t = setInterval(check, 30000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); };
+  }, [league]);
 }

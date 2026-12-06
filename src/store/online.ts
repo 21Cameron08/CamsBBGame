@@ -73,8 +73,8 @@ export async function setReady(s: OnlineSession, ready: boolean): Promise<League
   const res = await call(`action=ready&league=${s.league}&token=${s.token}&ready=${ready ? 1 : 0}`, { method: 'POST' });
   return (await res.json()).meta as LeagueMeta;
 }
-export async function advanceLeague(s: OnlineSession): Promise<{ label: string; meta: LeagueMeta }> {
-  const res = await call(`action=advance&league=${s.league}&token=${s.token}`, { method: 'POST' });
+export async function advanceLeague(s: OnlineSession, mode: 'day' | 'week' = 'day'): Promise<{ label: string; meta: LeagueMeta }> {
+  const res = await call(`action=advance&league=${s.league}&token=${s.token}&mode=${mode}`, { method: 'POST' });
   return await res.json() as { label: string; meta: LeagueMeta };
 }
 export async function takeJobOnline(s: OnlineSession, teamId: string): Promise<void> {

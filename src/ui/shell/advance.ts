@@ -4,6 +4,7 @@ import { seasonLabel } from '../../engine/calendar';
 import { decidingToday } from '../../engine/portal';
 import { summerDone } from '../../engine/development';
 import { useGame } from '../../store/gameStore';
+import { isHuman } from '../../engine/league';
 
 export interface AdvanceAction { label: string; sub?: string; run: () => void; kind?: 'primary' | 'gold' }
 
@@ -13,7 +14,7 @@ export function advanceActions(g: GameState): { main: AdvanceAction; extra: Adva
   const sim = (m: Parameters<typeof st.advance>[0]) => () => void st.advance(m);
   const extras: AdvanceAction[] = [];
   // online leagues: the server plays the games; your move is to submit your turn
-  if (st.online) return { main: { label: 'Online League', sub: 'Submit your turn', run: () => st.nav('league'), kind: 'primary' }, extra: [] };
+  if (st.online) return onlineActions(g);
   switch (g.phase) {
     case 'preseason':
       return { main: { label: 'Start the Season', sub: 'Tip-off week', run: sim('day'), kind: 'primary' }, extra: [] };
@@ -89,4 +90,36 @@ export function replaySelectionShow() {
     if (!g.ncaa || g.user.moments.some((m) => m.kind === 'selection')) return;
     g.user.moments.unshift({ kind: 'selection', season: g.season, press: null });
   }, { save: false });
+}
+
+const IN_SEASON = ['preseason', 'regular', 'confTourney', 'selection', 'ncaa'];
+
+/** online leagues: play your game, submit your turn, and (commissioner) advance the day */
+function onlineActions(g: GameState): { main: AdvanceAction; extra: AdvanceAction[] } {
+  const st = useGame.getState();
+  const on = st.online!, meta = st.onlineMeta;
+  const league: AdvanceAction = { label: 'League page', run: () => st.nav('league') };
+  if (meta && meta.version > on.version) return { main: { label: 'Load the New Day', sub: meta.label, run: () => void st.loadOnline(), kind: 'gold' }, extra: [league] };
+  const me = meta?.members.find((m) => m.coachId === on.coachId);
+  const waiting = meta?.members.filter((m) => !m.ready && m.coachId !== on.coachId) ?? [];
+  const isComm = meta?.commissioner === on.coachId;
+  const inSeason = IN_SEASON.includes(g.phase);
+  const today = inSeason ? userGameToday(g) : undefined;
+  const played = g.user.pendingGame?.day === g.day && g.user.pendingGame.season === g.season;
+  const opp = today ? g.teams[today.home === g.user.teamId ? today.away : today.home] : undefined;
+  const canPlay = !!today && !today.played && !played && !!opp && !isHuman(g, opp.id);
+  const step = inSeason ? 'Day' : 'Step';
+  const submit: AdvanceAction = { label: me?.ready ? 'Resubmit turn' : 'Submit Turn', sub: canPlay ? 'The server sims your game' : played ? 'Makes your result official' : `Ready for the next ${step.toLowerCase()}`, run: () => void st.submitOnline(true), kind: 'primary' };
+  const advance: AdvanceAction[] = isComm ? [
+    { label: waiting.length ? `Force advance (waiting on ${waiting.length})` : `Advance ${step}`, run: () => { if (!waiting.length || confirm(`Not everyone is ready (${waiting.map((m) => m.name).join(', ')}). Advance anyway?`)) void st.advanceOnline('day'); } },
+    ...(inSeason ? [{ label: 'Advance to next week', run: () => { if (confirm('Sim every remaining day this week? Coaches won’t get to play those games themselves.')) void st.advanceOnline('week'); } }] : []),
+  ] : [];
+  if (canPlay && !me?.ready) {
+    return { main: { label: `Game Day vs ${opp!.school}`, sub: 'Play it, or submit and let the server sim', run: () => st.open({ kind: 'pregame', gameId: today!.id }), kind: 'gold' }, extra: [submit, ...advance, league] };
+  }
+  if (me?.ready) {
+    if (isComm && !waiting.length) return { main: { label: `Advance ${step}`, sub: 'Everyone is ready', run: () => void st.advanceOnline('day'), kind: 'gold' }, extra: [...advance.slice(1), submit, league] };
+    return { main: { label: 'Ready ✓', sub: waiting.length ? `Waiting on ${waiting.map((m) => m.name.split(' ')[0]).join(', ')}` : 'Waiting on the commissioner', run: () => st.nav('league'), kind: 'primary' }, extra: [submit, ...advance, league] };
+  }
+  return { main: submit, extra: [...advance, league] };
 }

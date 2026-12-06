@@ -657,6 +657,8 @@ export interface UserState {
   achievements: string[];
   /** what the media remembers (older saves start without it) */
   pressMemory?: PressMemory;
+  /** online leagues: a game you played live, waiting for the league to advance and make it official */
+  pendingGame?: { gameId: string; day: number; season: number; box: BoxScore };
 }
 
 export interface RetentionMeeting {

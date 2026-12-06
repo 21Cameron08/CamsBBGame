@@ -21,7 +21,8 @@ import { ensurePros } from '../engine/pros';
 import { ensurePstats } from '../engine/pstats';
 import { ensureRivalries, rivalCrowd } from '../engine/rivalry';
 import { facilityCrowd, ensureBuild } from '../engine/facilities';
-import { downloadLeague, sessionFor, takeJobOnline, type OnlineSession } from './online';
+import { advanceLeague, downloadLeague, leagueMeta, sessionFor, setReady, submitTurn, takeJobOnline, type LeagueMeta, type OnlineSession } from './online';
+import { isHuman } from '../engine/league';
 
 export type Screen =
   | 'home' | 'roster' | 'staff' | 'schedule' | 'recruiting' | 'portal' | 'nil' | 'rankings' | 'standings' | 'bracket'
@@ -61,6 +62,16 @@ interface Store {
   /** set while playing an online league: the server sims, you submit turns */
   online: OnlineSession | null;
   setOnline(s: OnlineSession | null): void;
+  /** the league as the server last reported it: coaches, who's ready, the current day */
+  onlineMeta: LeagueMeta | null;
+  /** which league action is running ('submit' | 'advance' | 'load' | 'ready' | '') */
+  onlineBusy: string;
+  /** check the league; when it has moved on, load the new day */
+  refreshOnline(opts?: { quiet?: boolean }): Promise<void>;
+  loadOnline(): Promise<void>;
+  submitOnline(ready: boolean): Promise<void>;
+  unreadyOnline(): Promise<void>;
+  advanceOnline(mode: 'day' | 'week'): Promise<void>;
   init(): Promise<void>;
   newGame(o: Omit<NewGameOptions, 'overrides'>): Promise<void>;
   load(id: string): Promise<void>;
@@ -100,7 +111,84 @@ export const useGame = create<Store>((set, get) => ({
   prefs: { sound: true, reduceMotion: false },
   booted: false,
   online: null,
-  setOnline(s) { set({ online: s }); },
+  setOnline(s) { set({ online: s, onlineMeta: null }); },
+  onlineMeta: null,
+  onlineBusy: '',
+
+  async refreshOnline(opts = {}) {
+    const on = get().online;
+    if (!on || get().onlineBusy) return;
+    try {
+      const meta = await leagueMeta(on.league, on.token);
+      if (get().online?.league !== on.league) return;
+      const wasReady = get().onlineMeta?.members.find((m) => m.coachId === on.coachId)?.ready;
+      set({ onlineMeta: meta });
+      // the league moved on: bring in the new day (not in the middle of a live game)
+      if (meta.version > on.version && !get().live) {
+        await get().loadOnline();
+        get().toast(wasReady === false ? `The league advanced to ${meta.label} without your latest moves.` : `New day: ${meta.label}`, wasReady === false ? 'bad' : 'good');
+      }
+    } catch (e) { if (!opts.quiet) get().toast((e as Error).message, 'bad'); }
+  },
+
+  async loadOnline() {
+    const on = get().online;
+    if (!on) return;
+    set({ onlineBusy: 'load' });
+    try {
+      const keep = get().screen;
+      const g = await downloadLeague(on);
+      await get().loadState(g);
+      set({ screen: keep === 'league' ? 'league' : 'home' });
+      const s2 = get().online;
+      if (s2) set({ onlineMeta: await leagueMeta(s2.league, s2.token) });
+    } catch (e) { get().toast((e as Error).message, 'bad'); }
+    set({ onlineBusy: '' });
+  },
+
+  async submitOnline(ready) {
+    const on = get().online, g = get().game;
+    if (!on || !g || get().onlineBusy) return;
+    set({ onlineBusy: 'submit' });
+    try {
+      await get().save();
+      set({ onlineMeta: await submitTurn(on, g, ready) });
+      get().toast(ready ? 'Turn submitted. You’re ready.' : 'Turn saved to the league.', 'good');
+    } catch (e) {
+      get().toast((e as Error).message, 'bad');
+      set({ onlineBusy: '' });
+      if ((e as Error & { status?: number }).status === 409) await get().refreshOnline({ quiet: true });
+    }
+    set({ onlineBusy: '' });
+  },
+
+  async unreadyOnline() {
+    const on = get().online;
+    if (!on || get().onlineBusy) return;
+    set({ onlineBusy: 'ready' });
+    try { set({ onlineMeta: await setReady(on, false) }); } catch (e) { get().toast((e as Error).message, 'bad'); }
+    set({ onlineBusy: '' });
+  },
+
+  async advanceOnline(mode) {
+    const on = get().online, g = get().game;
+    if (!on || !g || get().onlineBusy) return;
+    set({ onlineBusy: 'advance', busy: { label: 'The league is playing its games…', progress: 0.5 } });
+    try {
+      // the commissioner's latest moves go in first
+      await get().save();
+      await submitTurn(on, g, true);
+      const r = await advanceLeague(on, mode);
+      set({ onlineBusy: '' });
+      await get().loadOnline();
+      get().toast(`League advanced: ${r.label}`, 'good');
+    } catch (e) {
+      set({ busy: null, onlineBusy: '' });
+      get().toast((e as Error).message, 'bad');
+      await get().refreshOnline({ quiet: true });
+    }
+    set({ busy: null, onlineBusy: '' });
+  },
 
   async init() {
     const [saves, prefs] = await Promise.all([listSaves(), getPrefs()]);
@@ -114,7 +202,7 @@ export const useGame = create<Store>((set, get) => ({
     await yieldUI();
     const overrides = await allTeamMods();
     const g = createWorld({ ...o, overrides });
-    set({ game: g, tick: 1, screen: 'home', busy: null, modal: null, live: null, online: null });
+    set({ game: g, tick: 1, screen: 'home', busy: null, modal: null, live: null, online: null, onlineMeta: null });
     await get().save();
   },
 
@@ -141,7 +229,9 @@ export const useGame = create<Store>((set, get) => ({
     recordBook(g);
     playbookState(g);
     if (migrated) g.version = Math.max(g.version, 2);
-    set({ game: g, tick: get().tick + 1, screen: 'home', busy: null, modal: null, live: null, online: sessionFor(g.saveId) });
+    const session = sessionFor(g.saveId);
+    set({ game: g, tick: get().tick + 1, screen: 'home', busy: null, modal: null, live: null, online: session, ...(session && get().online?.league === session.league ? {} : { onlineMeta: null }) });
+    if (session && !get().onlineMeta) void get().refreshOnline({ quiet: true });
     if (migrated) {
       get().toast('New: your Coaching Staff has arrived — check the Staff page.', 'good');
       void get().save();
@@ -198,11 +288,15 @@ export const useGame = create<Store>((set, get) => ({
   },
 
   startLive() {
-    if (get().online) { get().toast('In an online league the server plays the games. Submit your turn on the League page.', 'bad'); get().nav('league'); return; }
     const g = get().game;
     if (!g) return;
     const game = userGameToday(g);
     if (!game) return;
+    if (get().online) {
+      const opp = game.home === g.user.teamId ? game.away : game.home;
+      if (isHuman(g, opp)) { get().toast('Head-to-head games are played by the server, so neither coach has an edge. Set your game plan and submit your turn.', 'bad'); return; }
+      if (g.user.pendingGame?.day === g.day && g.user.pendingGame.season === g.season) { get().toast('You already played today’s game. Submit your turn to make it official.', 'bad'); return; }
+    }
     const home = g.teams[game.home], away = g.teams[game.away];
     const sim = new GameSim(simSetup(g, home), simSetup(g, away), {
       neutral: game.neutral, pbp: true, crowd: clamp(home.hype / 100 + rivalCrowd(g, game.home, game.away) + (game.neutral ? 0 : facilityCrowd(g, game.home)), 0, 1), tourney: game.type === 'ncaa',
@@ -216,6 +310,14 @@ export const useGame = create<Store>((set, get) => ({
   finishLive(box) {
     const { live } = get();
     if (!live) return;
+    if (get().online) {
+      // online: the result goes in with your turn and becomes official when the league advances
+      get().mutate((g) => { g.user.pendingGame = { gameId: live.game.id, day: g.day, season: g.season, box }; });
+      const mine = live.userSide === 0 ? box.hs : box.as, theirs = live.userSide === 0 ? box.as : box.hs;
+      set({ live: null });
+      get().toast(`Final: ${mine > theirs ? 'you win' : 'you lose'} ${mine}–${theirs}. Submit your turn to make it official.`, mine > theirs ? 'good' : 'bad');
+      return;
+    }
     get().mutate((g) => {
       const game = g.schedule.find((x) => x.id === live.game.id);
       if (game && !game.played) playGame(g, game, box);
@@ -226,7 +328,7 @@ export const useGame = create<Store>((set, get) => ({
   abandonLive() { set({ live: null }); },
 
   quickSimUserGame() {
-    if (get().online) { get().toast('In an online league the server plays the games. Submit your turn on the League page.', 'bad'); get().nav('league'); return; }
+    if (get().online) { set({ modal: null }); get().toast('Submit your turn and the server will sim this game with your lineup and game plan.', 'good'); return; }
     get().mutate((g) => {
       const game = userGameToday(g);
       if (game) playGame(g, game);
