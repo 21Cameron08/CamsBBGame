@@ -30,8 +30,8 @@ export function TopBar() {
       <div className="tb-team">
         <TeamLogo team={team} size={42} />
         <div style={{ minWidth: 0 }}>
-          <div className="name ellipsis">{team.apRank ? <span className="rank">#{team.apRank} </span> : null}{team.school} <span className="muted" style={{ fontWeight: 600 }}>{team.mascot}</span></div>
-          <div className="sub">{team.record.w}-{team.record.l} · {team.record.cw}-{team.record.cl} {conf?.short} · NET {team.net || '—'}</div>
+          <div className="name ellipsis">{team.apRank ? <span className="rank">#{team.apRank} </span> : null}{team.school} <span className="muted desk-only" style={{ fontWeight: 600 }}>{team.mascot}</span></div>
+          <div className="sub ellipsis">{team.record.w}-{team.record.l}<span className="desk-only"> · {team.record.cw}-{team.record.cl} {conf?.short} · NET {team.net || '—'}</span><span className="phone-only"> · {g.calendar[g.day]?.label.split(' · ')[0] ?? PHASE_LABEL[g.phase]}</span></div>
         </div>
       </div>
       <div className="spacer" />
@@ -52,7 +52,7 @@ export function TopBar() {
         )}
         <AnimatePresence>
           {menu && (
-            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="card solid" style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 40, padding: 6, minWidth: 220, boxShadow: 'var(--shadow)' }}>
+            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="card solid adv-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 40, padding: 6, minWidth: 220, boxShadow: 'var(--shadow)' }}>
               {extra.map((e) => (
                 <button key={e.label} className="btn ghost block" style={{ justifyContent: 'flex-start' }} onClick={() => { setMenu(false); e.run(); }}>{e.label}</button>
               ))}

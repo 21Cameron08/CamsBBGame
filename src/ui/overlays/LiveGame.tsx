@@ -159,13 +159,13 @@ export function LiveGame({ live }: { live: LiveSession }) {
   const userWon = sim.done && sim.score[userSide] > sim.score[1 - userSide];
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'fixed', inset: 0, zIndex: 60, background: '#04070d', display: 'grid', gridTemplateRows: 'auto 1fr auto', overflow: 'hidden' }}>
+    <motion.div className="lg-root" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'fixed', inset: 0, zIndex: 60, background: '#04070d', display: 'grid', gridTemplateRows: 'auto 1fr auto', overflow: 'hidden' }}>
       <div style={{ position: 'absolute', inset: 0, background: `radial-gradient(900px 400px at 0% 0%, ${away.colors[0]}44, transparent 60%), radial-gradient(900px 400px at 100% 0%, ${home.colors[0]}44, transparent 60%)`, pointerEvents: 'none' }} />
       {/* ---------- Scorebug ---------- */}
-      <div style={{ position: 'relative', padding: '14px 22px 10px' }}>
+      <div className="lg-bug" style={{ position: 'relative', padding: '14px 22px 10px' }}>
         <div className="row" style={{ justifyContent: 'center', gap: 0 }}>
           <ScoreSide team={away} score={sim.score[1]} flashAt={flash[1]} align="left" timeouts={sim.timeouts[1]} fouls={sim.teamFouls[1]} bonus={bonus(1)} poss={sim.poss === 1 && !sim.done} />
-          <div style={{ width: 170, textAlign: 'center', background: 'rgba(0,0,0,.55)', border: '1px solid var(--line-2)', padding: '8px 0', alignSelf: 'stretch', display: 'grid', placeItems: 'center' }}>
+          <div className="lg-clock" style={{ width: 170, textAlign: 'center', background: 'rgba(0,0,0,.55)', border: '1px solid var(--line-2)', padding: '8px 0', alignSelf: 'stretch', display: 'grid', placeItems: 'center' }}>
             <div>
               <div className="num" style={{ fontSize: 34, lineHeight: 1, color: sim.done ? 'var(--gold)' : '#fff' }}>{sim.done ? 'FINAL' : sim.clockStr}</div>
               <div className="tiny upper b muted" style={{ letterSpacing: '.2em', marginTop: 3 }}>{sim.done ? (sim.period > 2 ? (sim.period === 3 ? 'OT' : `${sim.period - 2}OT`) : '') : sim.periodLabel()}</div>
@@ -173,7 +173,7 @@ export function LiveGame({ live }: { live: LiveSession }) {
           </div>
           <ScoreSide team={home} score={sim.score[0]} flashAt={flash[0]} align="right" timeouts={sim.timeouts[0]} fouls={sim.teamFouls[0]} bonus={bonus(0)} poss={sim.poss === 0 && !sim.done} />
         </div>
-        <div className="row tiny muted" style={{ justifyContent: 'center', marginTop: 6, gap: 14 }}>
+        <div className="row tiny muted desk-only" style={{ justifyContent: 'center', marginTop: 6, gap: 14 }}>
           <span>{live.game.event ?? (live.game.type === 'conf' ? 'Conference' : 'Non-conference')}</span>
           <span>📺 {live.game.tv}</span>
           <span>{live.game.neutral ? 'Neutral site' : home.arena}</span>
@@ -181,9 +181,9 @@ export function LiveGame({ live }: { live: LiveSession }) {
       </div>
 
       {/* ---------- Main ---------- */}
-      <div style={{ display: 'grid', gridTemplateColumns: '300px minmax(0, 1fr) 340px', gap: 14, padding: '0 18px', minHeight: 0, position: 'relative' }}>
+      <div className="lg-main" style={{ display: 'grid', gridTemplateColumns: '300px minmax(0, 1fr) 340px', gap: 14, padding: '0 18px', minHeight: 0, position: 'relative' }}>
         {/* Left: on-court */}
-        <div className="card" style={{ padding: 12, overflow: 'auto' }}>
+        <div className="card lg-left" style={{ padding: 12, overflow: 'auto' }}>
           {[userSide, (1 - userSide) as 0 | 1].map((side) => (
             <div key={side} style={{ marginBottom: 12 }}>
               <div className="row" style={{ marginBottom: 6 }}><TeamLogo team={teams[side]} size={20} /><span className="b small upper">{teams[side].abbr} on the floor</span></div>
@@ -209,11 +209,11 @@ export function LiveGame({ live }: { live: LiveSession }) {
         </div>
 
         {/* Center: court */}
-        <div className="col" style={{ minHeight: 0, gap: 10 }}>
+        <div className="col lg-center" style={{ minHeight: 0, gap: 10 }}>
           <div className="row" style={{ gap: 8 }}>
             <div className="seg"><button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}>Court</button><button className={tab === 'box' ? 'on' : ''} onClick={() => setTab('box')}>Box Score</button></div>
             <div className="spacer" />
-            <span className="tiny muted">Space = pause · T = timeout</span>
+            <span className="tiny muted desk-only">Space = pause · T = timeout</span>
           </div>
           {tab === 'live' ? (
             <motion.div key={shake} animate={shake ? { x: [0, -8, 8, -6, 6, -3, 0] } : {}} transition={{ duration: 0.45 }} style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', border: '1px solid var(--line-2)', boxShadow: '0 30px 80px rgba(0,0,0,.5)' }}>
@@ -241,7 +241,7 @@ export function LiveGame({ live }: { live: LiveSession }) {
         </div>
 
         {/* Right: play by play */}
-        <div className="card" style={{ padding: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <div className="card lg-pbp" style={{ padding: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <div className="row" style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}><span className="h3" style={{ flex: 1 }}>Play-by-Play</span>{!sim.done && playing && <span className="pill bad pulse">● LIVE</span>}</div>
           <div style={{ overflow: 'auto', flex: 1, padding: '6px 10px' }}>
             <AnimatePresence initial={false}>
@@ -261,13 +261,13 @@ export function LiveGame({ live }: { live: LiveSession }) {
       </div>
 
       {/* ---------- Controls ---------- */}
-      <div className="row" style={{ padding: '12px 18px', gap: 12, borderTop: '1px solid var(--line)', background: 'rgba(4,7,13,.9)', position: 'relative', flexWrap: 'wrap' }}>
+      <div className="row lg-controls" style={{ padding: '12px 18px', gap: 12, borderTop: '1px solid var(--line)', background: 'rgba(4,7,13,.9)', position: 'relative', flexWrap: 'wrap' }}>
         <button className="btn primary" style={{ minWidth: 92 }} disabled={sim.done} onClick={() => setPlaying((p) => !p)}>{playing ? '❚❚ Pause' : '▶ Play'}</button>
         <div className="seg">{SPEEDS.map((s, i) => <button key={s.label} className={speed === i ? 'on' : ''} onClick={() => setSpeed(i)}>{s.label}</button>)}</div>
-        <button className="btn sm" disabled={sim.done} onClick={() => stepOnce(true)}>Next play</button>
+        <button className="btn sm desk-only" disabled={sim.done} onClick={() => stepOnce(true)}>Next play</button>
         <button className="btn sm" disabled={sim.done || sim.period >= 2} onClick={() => simTo('half')}>Sim to half</button>
         <button className="btn sm" disabled={sim.done} onClick={() => simTo('end')}>Sim to end</button>
-        <div style={{ width: 1, alignSelf: 'stretch', background: 'var(--line)' }} />
+        <div className="desk-only" style={{ width: 1, alignSelf: 'stretch', background: 'var(--line)' }} />
         <button className="btn sm gold" disabled={sim.done || sim.timeouts[userSide] <= 0} onClick={() => { if (sim.callTimeout(userSide)) { sfx.buzzer(); useGame.getState().toast('Timeout! Your guys catch their breath and reset.'); } }}>⏱ Timeout ({sim.timeouts[userSide]})</button>
         <select className="select" style={{ width: 200 }} title="Offense (fit · installed · matchup)" value={strat.offense} onChange={(e) => { sim.setStrategy(userSide, { offense: e.target.value as typeof strat.offense }); setFrame((f) => f + 1); }}>
           {schemeOptions(game, 'off', sim.strategy[1 - userSide].defense).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
@@ -285,7 +285,7 @@ export function LiveGame({ live }: { live: LiveSession }) {
         {showFinal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(3,5,10,.82)', backdropFilter: 'blur(8px)', display: 'grid', placeItems: 'center', zIndex: 5 }}>
             {userWon && <Confetti colors={[user.colors[0], user.colors[1], '#ffffff']} />}
-            <motion.div initial={{ scale: 0.85, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 18 }} className="card" style={{ width: 'min(720px, 92vw)', padding: 0, overflow: 'hidden' }}>
+            <motion.div initial={{ scale: 0.85, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 18 }} className="card lg-final" style={{ width: 'min(720px, 92vw)', padding: 0, overflow: 'hidden' }}>
               <div style={{ padding: '22px 26px', background: `linear-gradient(120deg, ${user.colors[0]}, #0b1220 70%)`, textAlign: 'center' }}>
                 <motion.div initial={{ scale: 2.2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.15, type: 'spring', stiffness: 300, damping: 14 }} className="num" style={{ fontSize: 64, lineHeight: 1, color: userWon ? '#fff' : '#ffb4b4' }}>{userWon ? 'VICTORY' : 'DEFEAT'}</motion.div>
                 <div className="row" style={{ justifyContent: 'center', gap: 22, marginTop: 14 }}>
@@ -325,7 +325,7 @@ export function LiveGame({ live }: { live: LiveSession }) {
 function ScoreSide({ team, score, flashAt, align, timeouts, fouls, bonus, poss }: { team: Team; score: number; flashAt: number; align: 'left' | 'right'; timeouts: number; fouls: number; bonus: string; poss: boolean }) {
   const acc = teamAccent(team.colors);
   return (
-    <div className="row" style={{ flexDirection: align === 'left' ? 'row' : 'row-reverse', gap: 14, padding: '8px 18px', minWidth: 380, justifyContent: 'space-between', background: `linear-gradient(${align === 'left' ? '90deg' : '270deg'}, ${team.colors[0]}, ${mix(team.colors[0], '#000', 0.55)})`, borderRadius: align === 'left' ? '14px 0 0 14px' : '0 14px 14px 0', border: '1px solid rgba(255,255,255,.12)' }}>
+    <div className="row lg-side" style={{ flexDirection: align === 'left' ? 'row' : 'row-reverse', gap: 14, padding: '8px 18px', minWidth: 380, justifyContent: 'space-between', background: `linear-gradient(${align === 'left' ? '90deg' : '270deg'}, ${team.colors[0]}, ${mix(team.colors[0], '#000', 0.55)})`, borderRadius: align === 'left' ? '14px 0 0 14px' : '0 14px 14px 0', border: '1px solid rgba(255,255,255,.12)' }}>
       <div className="row" style={{ flexDirection: align === 'left' ? 'row' : 'row-reverse', gap: 12 }}>
         <TeamLogo team={team} size={46} />
         <div style={{ textAlign: align }}>
@@ -338,7 +338,7 @@ function ScoreSide({ team, score, flashAt, align, timeouts, fouls, bonus, poss }
         </div>
         {poss && <motion.span layoutId="poss-arrow" style={{ color: acc, fontSize: 14 }}>{align === 'left' ? '◀' : '▶'}</motion.span>}
       </div>
-      <motion.div key={score} initial={{ scale: Date.now() - flashAt < 300 ? 1.35 : 1, color: Date.now() - flashAt < 300 ? '#ffe28a' : '#fff' }} animate={{ scale: 1, color: '#ffffff' }} transition={{ duration: 0.5 }} className="num" style={{ fontSize: 54, lineHeight: 1, minWidth: 80, textAlign: align === 'left' ? 'right' : 'left' }}>
+      <motion.div key={score} initial={{ scale: Date.now() - flashAt < 300 ? 1.35 : 1, color: Date.now() - flashAt < 300 ? '#ffe28a' : '#fff' }} animate={{ scale: 1, color: '#ffffff' }} transition={{ duration: 0.5 }} className="num lg-score" style={{ fontSize: 54, lineHeight: 1, minWidth: 80, textAlign: align === 'left' ? 'right' : 'left' }}>
         {score}
       </motion.div>
     </div>

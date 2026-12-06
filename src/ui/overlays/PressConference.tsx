@@ -83,9 +83,9 @@ export function PressConferenceView() {
             style={{ position: 'absolute', left: `${p.x}%`, top: `${p.y}%`, width: 90, height: 90, borderRadius: '50%', background: 'radial-gradient(circle, #fff, rgba(255,255,255,0) 65%)', pointerEvents: 'none', zIndex: 3 }} />
         ))}
       </AnimatePresence>
-      <div style={{ position: 'relative', zIndex: 2, height: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(420px, 560px)', gap: 30, padding: '40px 50px' }}>
+      <div className="pc-grid" style={{ position: 'relative', zIndex: 2, height: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(420px, 560px)', gap: 30, padding: '40px 50px' }}>
         {/* Podium */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+        <div className="pc-podium" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
           <div className="pill bad pulse" style={{ alignSelf: 'flex-start', fontSize: 12 }}>● LIVE · {press.title}</div>
           <div className="muted" style={{ alignSelf: 'flex-start', marginTop: 8 }}>{press.context}</div>
           <div style={{ flex: 1 }} />
@@ -101,7 +101,7 @@ export function PressConferenceView() {
           </div>
         </div>
         {/* Q&A */}
-        <div className="col" style={{ justifyContent: 'center', gap: 16, background: 'linear-gradient(90deg, transparent, rgba(5,8,15,.85) 12%)', margin: '-40px -50px -40px 0', padding: '40px 50px 40px 40px' }}>
+        <div className="col pc-qa" style={{ justifyContent: 'center', gap: 16, background: 'linear-gradient(90deg, transparent, rgba(5,8,15,.85) 12%)', margin: '-40px -50px -40px 0', padding: '40px 50px 40px 40px' }}>
           <div className="row tiny muted upper b" style={{ letterSpacing: '.16em' }}>Question {qi + 1} of {press.questions.length}<div className="spacer" />
             {press.questions.map((_, i) => <span key={i} style={{ width: 26, height: 4, borderRadius: 2, background: i < qi || (i === qi && answered != null) ? 'var(--accent)' : 'rgba(255,255,255,.15)' }} />)}
           </div>
@@ -122,7 +122,7 @@ export function PressConferenceView() {
                   <div style={{ marginTop: 4 }}>“{q.quote.text}”</div>
                 </motion.div>
               )}
-              <div style={{ fontSize: 19, lineHeight: 1.45, minHeight: 84, fontWeight: 600 }}>“{typed}<span className="pulse">{typed.length < q.text.length ? '▍' : ''}</span>{typed.length >= q.text.length ? '”' : ''}</div>
+              <div className="pc-question" style={{ fontSize: 19, lineHeight: 1.45, minHeight: 84, fontWeight: 600 }}>“{typed}<span className="pulse">{typed.length < q.text.length ? '▍' : ''}</span>{typed.length >= q.text.length ? '”' : ''}</div>
             </motion.div>
           </>
           <div className="col" style={{ gap: 10 }}>

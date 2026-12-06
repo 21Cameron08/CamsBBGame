@@ -198,6 +198,11 @@ Production build: `npm run build`, then `npm run preview` (or host the `dist/` f
   - the captain picker, the groups in the room, a season log and past captains
 - chemistry shows up on the dashboard, the pregame screen, at press conferences ("Is your locker room fractured?") and on Full Court Fanatics
 
+### 📱 Plays on a phone
+- below 760px wide the game switches to a phone layout: a compact top bar with your record, the date and the main action button; a bottom tab bar (Home, Office, Roster, Recruit, Schedule or League, More); and the full menu as a slide-out drawer
+- cards stack in one column, wide tables scroll sideways, and modals fill the screen
+- the live game, press conferences, the new-dynasty wizard and the Selection Sunday show have their own phone layouts
+
 ### 🌐 Online leagues (on the Vercel version)
 - **Play a dynasty with friends.** Start a league from any dynasty (Online League in the sidebar) and share the 6-letter code. Friends join from the title screen by picking a school and naming their coach, up to 8 coaches.
 - **Day-by-day turns:**

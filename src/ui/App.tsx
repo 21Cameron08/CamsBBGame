@@ -1,8 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useGame, type Screen } from '../store/gameStore';
 import { TitleScreen } from './screens/TitleScreen';
-import { Sidebar } from './shell/Sidebar';
+import { Sidebar, MobileNav } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
 import { Ticker } from './shell/Ticker';
 import { useTeamTheme } from './components/common';
@@ -90,10 +90,14 @@ function GameShell() {
   useTeamTheme(team);
   void tick;
   const Comp = SCREENS[screen] ?? Dashboard;
+  // phones: the sidebar is a drawer opened from the bottom bar's "More"
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => { setDrawer(false); document.getElementById('content')?.scrollTo(0, 0); }, [screen]);
   return (
     <>
       <div className="shell">
-        <Sidebar />
+        <Sidebar open={drawer} onClose={() => setDrawer(false)} />
+        {drawer && <div className="drawer-back" onClick={() => setDrawer(false)} />}
         <TopBar />
         <main className="content" id="content">
           <>
@@ -103,6 +107,7 @@ function GameShell() {
           </>
         </main>
         <Ticker />
+        <MobileNav onMore={() => setDrawer((d) => !d)} more={drawer} />
       </div>
       <ModalHost />
       {live && <LiveGame key={live.game.id} live={live} />}

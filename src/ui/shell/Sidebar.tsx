@@ -30,7 +30,7 @@ const ITEMS: { id: Screen; icon: string; label: string; section?: string }[] = [
   { id: 'settings', icon: '⚙️', label: 'Settings & Mods' },
 ];
 
-export function Sidebar() {
+export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: () => void } = {}) {
   const screen = useGame((s) => s.screen);
   const nav = useGame((s) => s.nav);
   const g = useGame((s) => s.game)!;
@@ -45,7 +45,7 @@ export function Sidebar() {
   const lockerAlert = !offseason && g.phase !== 'selection' && g.phase !== 'ncaa' && !(g.locker?.teamId === team.id && g.locker.captains.length) ? 'Name your captains' : (team.chem ?? 60) < 40 ? 'Chemistry is low' : '';
   useRadioNotice(g);
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${open ? 'open' : ''}`}>
       <div className="brand">
         <div className="brand-mark">🏀</div>
         <div className="brand-name">Courtside<small>Dynasty</small></div>
@@ -54,7 +54,7 @@ export function Sidebar() {
         {ITEMS.map((it) => (
           <div key={it.id}>
             {it.section && <div className="nav-section">{it.section}</div>}
-            <button className={`nav-item ${screen === it.id ? 'active' : ''}`} onClick={() => nav(it.id)}>
+            <button className={`nav-item ${screen === it.id ? 'active' : ''}`} onClick={() => { nav(it.id); onClose?.(); }}>
               <span className="nav-icon">{it.icon}</span>
               <span className="label">{it.label}</span>
               {it.id === 'inbox' && unread > 0 && <span className="nav-badge">{unread}</span>}
@@ -69,7 +69,7 @@ export function Sidebar() {
           </div>
         ))}
       </nav>
-      <div className="side-foot row" style={{ cursor: 'pointer' }} onClick={() => nav('coach')}>
+      <div className="side-foot row" style={{ cursor: 'pointer' }} onClick={() => { nav('coach'); onClose?.(); }}>
         <CoachFace c={coach} size={40} team={team} />
         <div className="label" style={{ minWidth: 0 }}>
           <div className="b ellipsis">Coach {coach.last}</div>
@@ -97,4 +97,33 @@ function useRadioNotice(g: NonNullable<ReturnType<typeof useGame.getState>['game
     const ep = g.radio?.episodes[0];
     useGame.getState().toast(n > 1 ? `📻 ${n} new episodes of ${SHOW.name} are up` : `📻 New on ${SHOW.name}: “${ep?.title ?? 'this week’s show'}”`);
   }, [aired, busy, g, screen]);
+}
+
+/** phones: a bottom tab bar with the places you go most, plus More for everything else */
+export function MobileNav({ onMore, more }: { onMore: () => void; more: boolean }) {
+  const screen = useGame((s) => s.screen);
+  const nav = useGame((s) => s.nav);
+  const g = useGame((s) => s.game)!;
+  useGame((s) => s.tick);
+  const online = useGame((s) => s.online);
+  const unread = g.inbox.filter((i) => !i.resolved).length;
+  const offseason = !['preseason', 'regular', 'confTourney', 'selection', 'ncaa'].includes(g.phase);
+  const tabs: { id: Screen; icon: string; label: string; badge?: number }[] = [
+    { id: 'home', icon: '🏠', label: 'Home' },
+    { id: 'inbox', icon: '📨', label: 'Office', badge: unread },
+    { id: 'roster', icon: '👥', label: 'Roster' },
+    offseason ? { id: 'offseason', icon: '🔁', label: 'Offseason' } : { id: 'recruiting', icon: '🎯', label: 'Recruit' },
+    ...(online ? [{ id: 'league' as Screen, icon: '🌐', label: 'League' }] : [{ id: 'schedule' as Screen, icon: '📅', label: 'Schedule' }]),
+  ];
+  return (
+    <nav className="mobile-nav">
+      {tabs.map((t) => (
+        <button key={t.id} className={screen === t.id && !more ? 'on' : ''} onClick={() => nav(t.id)}>
+          <span className="i">{t.icon}{t.badge ? <b>{t.badge}</b> : null}</span>
+          <span>{t.label}</span>
+        </button>
+      ))}
+      <button className={more ? 'on' : ''} onClick={onMore}><span className="i">☰</span><span>More</span></button>
+    </nav>
+  );
 }

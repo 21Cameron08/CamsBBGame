@@ -47,12 +47,12 @@ export function InboxScreen() {
         <div className="card"><Empty>No messages yet. Decisions will land here as the season unfolds.</Empty></div>
       ) : (
         <div className="grid" style={{ gridTemplateColumns: 'minmax(260px, 360px) 1fr', alignItems: 'start' }}>
-          <div className="card flush" style={{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }}>
+          <div className="card flush inbox-list" style={{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }}>
             {items.map((it, i) => {
               const active = sel?.id === it.id;
               return (
                 <motion.div key={it.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 12) * 0.03 }}
-                  onClick={() => { setSelId(it.id); setResult(null); }}
+                  onClick={() => { setSelId(it.id); setResult(null); if (window.innerWidth <= 760) setTimeout(() => document.getElementById('inbox-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }}
                   style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)', cursor: 'pointer', position: 'relative', background: active ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : undefined, opacity: it.resolved ? 0.6 : 1 }}>
                   {active && <motion.div layoutId="inbox-sel" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: 'var(--accent)' }} />}
                   <div className="row" style={{ gap: 10 }}>
@@ -72,7 +72,7 @@ export function InboxScreen() {
           </div>
           <>
             {sel && (
-              <motion.div key={sel.id} className="card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.22 }} style={{ padding: 0, overflow: 'hidden' }}>
+              <motion.div key={sel.id} id="inbox-detail" className="card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.22 }} style={{ padding: 0, overflow: 'hidden' }}>
                 <div style={{ padding: '22px 24px', background: `linear-gradient(135deg, ${team.colors[0]}44, transparent 70%)`, borderBottom: '1px solid var(--line)' }}>
                   <div className="row gap-l">
                     <Portrait item={sel} size={84} />

@@ -45,7 +45,7 @@ function Title({ onNew }: { onNew: () => void }) {
     return ids.map((id) => TEAMS.find((t) => t.id === id)).filter(Boolean) as TeamDef[];
   }, []);
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, y: -20 }} style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 30 }}>
+    <motion.div className="title-root" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, y: -20 }} style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 30 }}>
       <TitleBackdrop teams={showcase} />
       <div style={{ width: 'min(1060px, 100%)', position: 'relative' }}>
         <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.1, type: 'spring', stiffness: 120, damping: 18 }} style={{ textAlign: 'center', marginBottom: 34 }}>
@@ -193,7 +193,7 @@ function NewDynasty({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <motion.div initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }} style={{ ...style, minHeight: '100vh', padding: '28px 34px 60px', position: 'relative' }}>
+    <motion.div className="title-root" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }} style={{ ...style, minHeight: '100vh', padding: '28px 34px 60px', position: 'relative' }}>
       <div style={{ position: 'fixed', inset: 0, background: `radial-gradient(900px 500px at 80% 0%, ${colors[0]}55, transparent 70%)`, pointerEvents: 'none', transition: 'background .5s' }} />
       <div className="row" style={{ marginBottom: 22, position: 'relative' }}>
         <button className="btn ghost" onClick={step === 0 ? onBack : () => setStep(step - 1)}>← Back</button>
@@ -321,7 +321,7 @@ function NewDynasty({ onBack }: { onBack: () => void }) {
                 <div className="spacer" />
                 <span className="muted small">{list.length} programs</span>
               </div>
-              <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
+              <div className="grid keep" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
                 {list.map((t) => {
                   const on = t.id === teamId;
                   return (
