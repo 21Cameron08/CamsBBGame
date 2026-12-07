@@ -226,11 +226,13 @@ An official visit is a weekend you plan, not a single button. Each recruit visit
 ### 🌐 Online leagues (on the Vercel version)
 - **Play a dynasty with friends.** Start a league from any dynasty (Online League in the sidebar) and share the 6-letter code. Friends join from the title screen by picking a school and naming their coach, up to 8 coaches.
 - **Day-by-day turns:**
-  1. A new day loads by itself (the game checks on every page). Yesterday's results, press conferences and news arrive.
+  1. A new day loads by itself. Every open game checks in every few seconds, so ready lights and new days appear without refreshing. Yesterday's results, press conferences and news arrive.
   2. Make your moves: recruiting, lineup, practice, NIL and your Office.
   3. On game days, play your game live yourself, or let the server sim it with your lineup and game plan. Head-to-head games between two coaches are always played by the server.
   4. Submit your turn from the top bar.
-  5. The commissioner advances one day once everyone is ready (or forces it, or sims to the next week).
+  5. When the last coach submits, that day's games play right away and the next day comes straight back. A day is one game day (Tuesdays and Saturdays in the regular season), and the button says which day it plays and what's next.
+  6. The commissioner can force a day without waiting, sim to the next week, or turn off automatic advancing and advance by hand.
+- **One click is one day.** The world carries its own turn number, so a repeated or retried request can never play a day twice.
 - every coach has their own Office, staff, locker room, recruiting board, press conferences, Awards Night, portal, season review and job offers
 - coaches can play at the same time: the server only takes what belongs to each coach, and turns from an older week are refused
 - your league membership key lives in your browser, and **☁️ Cloud Saves** (Settings → Saves, or the title screen) keep single-player dynasties in sync across devices

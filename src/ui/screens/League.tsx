@@ -69,7 +69,7 @@ function StartLeague({ g }: { g: GameState }) {
 }
 
 function LeagueHome({ g, s }: { g: GameState; s: OnlineSession }) {
-  const { toast, submitOnline, unreadyOnline, advanceOnline, loadOnline, refreshOnline, open } = useGame.getState();
+  const { toast, submitOnline, unreadyOnline, advanceOnline, loadOnline, refreshOnline, setAutoOnline, open } = useGame.getState();
   const meta = useGame((x) => x.onlineMeta);
   const busy = useGame((x) => x.onlineBusy);
   useEffect(() => { void refreshOnline({ quiet: true }); }, [refreshOnline, s.league]);
@@ -87,9 +87,12 @@ function LeagueHome({ g, s }: { g: GameState; s: OnlineSession }) {
   const submit = (ready: boolean) => void submitOnline(ready);
   const unready = () => void unreadyOnline();
   const load = () => void loadOnline();
-  const refresh = () => refreshOnline();
+  const refresh = () => refreshOnline({ fresh: true });
+  const auto = meta?.auto !== false;
+  const others = waiting.filter((m) => m.coachId !== s.coachId);
+  // with auto-advance, the last coach to submit plays the day on the spot
+  const last = !!meta && auto && !others.length;
   const advance = (mode: 'day' | 'week' = 'day') => {
-    const others = waiting.filter((m) => m.coachId !== s.coachId);
     if (others.length && !confirm(`Not everyone is ready (${others.map((m) => m.name).join(', ')}). Advance anyway?`)) return;
     if (mode === 'week' && !confirm('Sim every remaining day this week? Coaches won’t get to play those games themselves.')) return;
     void advanceOnline(mode);
@@ -130,15 +133,21 @@ function LeagueHome({ g, s }: { g: GameState; s: OnlineSession }) {
                   {!myScore && !h2h && <button className="btn gold sm" disabled={!!busy} onClick={() => open({ kind: 'pregame', gameId: today.id })}>🏀 Play</button>}
                 </div>
               )}
-              <div className="small">{me?.ready ? `✅ You’re ready.${waiting.length ? ` Waiting on ${waiting.map((m) => m.name).join(', ')}.` : ' Everyone is ready.'}` : `Make your moves for this ${step} (recruiting, lineup, NIL, your Office), then submit your turn.`}</div>
+              <div className="small">{me?.ready ? `✅ You’re ready.${waiting.length ? ` Waiting on ${waiting.map((m) => m.name).join(', ')}.` : ' Everyone is ready.'}` : last ? `Make your moves for this ${step} (recruiting, lineup, NIL, your Office). ${meta && meta.members.length > 1 ? 'Everyone else is ready, so' : 'When you’re done,'} advancing plays the ${step} right away.` : `Make your moves for this ${step} (recruiting, lineup, NIL, your Office), then submit your turn.${auto ? ` The ${step} plays by itself once everyone has.` : ''}`}</div>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <button className="btn primary" disabled={!!busy} onClick={() => submit(true)}>{busy === 'submit' ? 'Submitting…' : me?.ready ? '✅ Resubmit turn' : '✅ Submit turn & ready'}</button>
+                <button className={`btn ${last ? 'gold' : 'primary'}`} disabled={!!busy} onClick={() => submit(true)}>{busy === 'submit' ? (last ? 'Simulating…' : 'Submitting…') : last ? `▶ Advance ${step}` : me?.ready ? '✅ Resubmit turn' : '✅ Submit turn & ready'}</button>
                 {me?.ready && <button className="btn" disabled={!!busy} onClick={unready}>Not ready yet</button>}
                 <button className="btn ghost" disabled={!!busy} onClick={() => void refresh()}>↻ Refresh</button>
-                {isComm && <button className="btn gold" disabled={!!busy} onClick={() => advance('day')}>{busy === 'advance' ? 'Simulating…' : waiting.some((m) => m.coachId !== s.coachId) ? `▶ Force advance ${step}` : `▶ Advance ${step}`}</button>}
+                {isComm && !last && <button className="btn gold" disabled={!!busy} onClick={() => advance('day')}>{busy === 'advance' ? 'Simulating…' : others.length ? `▶ Force advance ${step}` : `▶ Advance ${step}`}</button>}
                 {isComm && inSeason && <button className="btn" disabled={!!busy} onClick={() => advance('week')}>⏩ Advance to next week</button>}
               </div>
-              {isComm && <div className="tiny muted">You're the commissioner. Advancing sends in your own moves too. The game checks for a new {step} on every page, so nobody needs to refresh.</div>}
+              {isComm && (
+                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={auto} disabled={!!busy} onChange={(e) => void setAutoOnline(e.target.checked)} />
+                  <span className="small">Play the {step} automatically when every coach is ready</span>
+                </label>
+              )}
+              <div className="tiny muted">{isComm ? 'You’re the commissioner: you can force the league forward without waiting. ' : ''}Every open game checks in every few seconds, so ready lights and new {step}s show up by themselves. Nobody needs to refresh.</div>
             </div>
           )}
         </div>
@@ -172,7 +181,8 @@ function LeagueHome({ g, s }: { g: GameState; s: OnlineSession }) {
             <span>2. Make your moves: recruiting, lineup, practice, NIL and your Office.</span>
             <span>3. On game days, play your game yourself or let the server sim it.</span>
             <span>4. Submit your turn. You can resubmit until the league advances.</span>
-            <span>5. When everyone is ready, the commissioner advances one day (or to the next week).</span>
+            <span>5. When the last coach submits, that day's games play right away and the next day loads on everyone's screen. A day is one game day: Tuesdays and Saturdays in the regular season.</span>
+            <span>6. The commissioner can force a day, skip to next week, or turn off automatic advancing.</span>
           </div>
         </Section>
       </div>

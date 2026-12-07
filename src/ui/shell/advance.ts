@@ -109,16 +109,25 @@ function onlineActions(g: GameState): { main: AdvanceAction; extra: AdvanceActio
   const opp = today ? g.teams[today.home === g.user.teamId ? today.away : today.home] : undefined;
   const canPlay = !!today && !today.played && !played && !!opp && !isHuman(g, opp.id);
   const step = inSeason ? 'Day' : 'Step';
-  const submit: AdvanceAction = { label: me?.ready ? 'Resubmit turn' : 'Submit Turn', sub: canPlay ? 'The server sims your game' : played ? 'Makes your result official' : `Ready for the next ${step.toLowerCase()}`, run: () => void st.submitOnline(true), kind: 'primary' };
+  // a "day" is a game day (Tuesdays and Saturdays in the regular season): say which one, and what's next
+  const dayName = (d: number) => (g.calendar[d]?.label ?? '').split(' · ')[0];
+  const plays = inSeason ? (g.day === 0 ? 'Starts the season' : `Plays ${dayName(g.day)}${g.calendar[g.day + 1] ? ` · next: ${dayName(g.day + 1)}` : ''}`) : 'One offseason step';
+  // with auto-advance, the last coach to submit plays the day on the spot
+  const auto = meta?.auto !== false;
+  const last = !!meta && auto && !waiting.length;
+  const submit: AdvanceAction = last
+    ? { label: canPlay ? `Sim my game & advance ${step.toLowerCase()}` : `Advance ${step}`, sub: played ? `Makes your result official · ${plays}` : plays, run: () => void st.submitOnline(true), kind: 'gold' }
+    : { label: me?.ready ? 'Resubmit turn' : 'Submit Turn', sub: canPlay ? 'The server sims your game' : played ? 'Makes your result official' : auto ? `The ${step.toLowerCase()} plays when everyone is ready` : `Ready for the next ${step.toLowerCase()}`, run: () => void st.submitOnline(true), kind: 'primary' };
   const advance: AdvanceAction[] = isComm ? [
-    { label: waiting.length ? `Force advance (waiting on ${waiting.length})` : `Advance ${step}`, run: () => { if (!waiting.length || confirm(`Not everyone is ready (${waiting.map((m) => m.name).join(', ')}). Advance anyway?`)) void st.advanceOnline('day'); } },
+    ...(waiting.length ? [{ label: `Force advance (waiting on ${waiting.length})`, run: () => { if (confirm(`Not everyone is ready (${waiting.map((m) => m.name).join(', ')}). Advance anyway?`)) void st.advanceOnline('day'); } }]
+      : last ? [] : [{ label: `Advance ${step}`, sub: plays, run: () => void st.advanceOnline('day') }]),
     ...(inSeason ? [{ label: 'Advance to next week', run: () => { if (confirm('Sim every remaining day this week? Coaches won’t get to play those games themselves.')) void st.advanceOnline('week'); } }] : []),
   ] : [];
   if (canPlay && !me?.ready) {
-    return { main: { label: `Game Day vs ${opp!.school}`, sub: 'Play it, or submit and let the server sim', run: () => st.open({ kind: 'pregame', gameId: today!.id }), kind: 'gold' }, extra: [submit, ...advance, league] };
+    return { main: { label: `Game Day vs ${opp!.school}`, sub: 'Play it, or let the server sim it', run: () => st.open({ kind: 'pregame', gameId: today!.id }), kind: 'gold' }, extra: [submit, ...advance, league] };
   }
   if (me?.ready) {
-    if (isComm && !waiting.length) return { main: { label: `Advance ${step}`, sub: 'Everyone is ready', run: () => void st.advanceOnline('day'), kind: 'gold' }, extra: [...advance.slice(1), submit, league] };
+    if (isComm && !waiting.length) return { main: { label: `Advance ${step}`, sub: `Everyone is ready · ${plays}`, run: () => void st.advanceOnline('day'), kind: 'gold' }, extra: [...advance.filter((a) => a.label !== `Advance ${step}`), league] };
     return { main: { label: 'Ready ✓', sub: waiting.length ? `Waiting on ${waiting.map((m) => m.name.split(' ')[0]).join(', ')}` : 'Waiting on the commissioner', run: () => st.nav('league'), kind: 'primary' }, extra: [submit, ...advance, league] };
   }
   return { main: submit, extra: [...advance, league] };

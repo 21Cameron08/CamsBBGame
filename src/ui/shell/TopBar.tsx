@@ -64,15 +64,24 @@ export function TopBar() {
   );
 }
 
-/** online leagues: check for a new day every 30 seconds while the tab is visible */
+/** online leagues: check for other coaches' moves and a new day every few seconds while you're
+ *  playing (the server answers these from memory), easing off if the game sits untouched */
 function useOnlinePoll() {
   const league = useGame((s) => s.online?.league);
   useEffect(() => {
     if (!league) return;
-    const check = () => { if (document.visibilityState === 'visible') void useGame.getState().refreshOnline({ quiet: true }); };
-    check();
-    const t = setInterval(check, 30000);
-    document.addEventListener('visibilitychange', check);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); };
+    let touched = Date.now(), timer = 0;
+    const visible = () => document.visibilityState === 'visible';
+    const tick = () => {
+      if (visible()) void useGame.getState().refreshOnline({ quiet: true });
+      timer = window.setTimeout(tick, Date.now() - touched > 10 * 60000 ? 20000 : 4000);
+    };
+    const touch = () => { touched = Date.now(); };
+    const wake = () => { if (visible()) { touch(); window.clearTimeout(timer); tick(); } };
+    tick();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pointerdown', touch);
+    window.addEventListener('keydown', touch);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', wake); window.removeEventListener('pointerdown', touch); window.removeEventListener('keydown', touch); };
   }, [league]);
 }

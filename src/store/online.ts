@@ -7,7 +7,7 @@ export interface OnlineSession { league: string; token: string; coachId: string;
 export interface LeagueMember { coachId: string; name: string; teamId: string; ready: boolean; joined: number }
 export interface LeagueMeta {
   id: string; name: string; created: number; commissioner: string; version: number; label: string; phase: string; season: number;
-  members: LeagueMember[]; lastAdvanced?: number; log: { at: number; text: string }[];
+  members: LeagueMember[]; lastAdvanced?: number; auto?: boolean; log: { at: number; text: string }[];
 }
 
 const KEY = 'cd.online';
@@ -51,13 +51,13 @@ export async function joinLeague(code: string, teamId: string, coach: { first: s
   rememberSession(s);
   return s;
 }
-export async function leagueMeta(code: string, token?: string): Promise<LeagueMeta> {
-  const res = await call(`action=meta&league=${code.trim().toUpperCase()}${token ? `&token=${token}` : ''}`);
+/** v: the turn you already have (the server won't answer with anything older) */
+export async function leagueMeta(code: string, token?: string, opts: { v?: number; fresh?: boolean } = {}): Promise<LeagueMeta> {
+  const res = await call(`action=meta&league=${code.trim().toUpperCase()}${token ? `&token=${token}` : ''}${opts.v ? `&v=${opts.v}` : ''}${opts.fresh ? '&fresh=1' : ''}`);
   return (await res.json()).meta as LeagueMeta;
 }
-/** the latest week, with you as the coach at the keyboard */
-export async function downloadLeague(s: OnlineSession): Promise<GameState> {
-  const res = await call(`action=state&league=${s.league}&token=${s.token}`);
+/** the server's copy of the world, set up as this browser's save for the league */
+async function readWorld(s: OnlineSession, res: Response): Promise<GameState> {
   const version = Number(res.headers.get('x-version') ?? s.version);
   const g = JSON.parse(await gunzip(await res.blob())) as GameState;
   g.saveId = saveIdFor(s.league);
@@ -65,17 +65,30 @@ export async function downloadLeague(s: OnlineSession): Promise<GameState> {
   rememberSession({ ...s, version });
   return g;
 }
-export async function submitTurn(s: OnlineSession, g: GameState, ready: boolean): Promise<LeagueMeta> {
+const isWorld = (res: Response) => (res.headers.get('content-type') ?? '').includes('octet-stream');
+const labelOf = (res: Response) => decodeURIComponent(res.headers.get('x-label') ?? '');
+/** the latest day, with you as the coach at the keyboard */
+export async function downloadLeague(s: OnlineSession): Promise<GameState> {
+  return readWorld(s, await call(`action=state&league=${s.league}&token=${s.token}`));
+}
+export interface TurnResult { meta?: LeagueMeta; /** set when your turn made the league advance: the new day */ world?: GameState; label?: string }
+export async function submitTurn(s: OnlineSession, g: GameState, ready: boolean): Promise<TurnResult> {
   const res = await call(`action=submit&league=${s.league}&token=${s.token}&base=${s.version}&ready=${ready ? 1 : 0}`, { method: 'POST', body: await gzip(JSON.stringify(g)), headers: { 'content-type': 'application/octet-stream' } });
-  return (await res.json()).meta as LeagueMeta;
+  if (isWorld(res)) return { world: await readWorld(s, res), label: labelOf(res) };
+  return { meta: (await res.json()).meta as LeagueMeta };
 }
 export async function setReady(s: OnlineSession, ready: boolean): Promise<LeagueMeta> {
   const res = await call(`action=ready&league=${s.league}&token=${s.token}&ready=${ready ? 1 : 0}`, { method: 'POST' });
   return (await res.json()).meta as LeagueMeta;
 }
-export async function advanceLeague(s: OnlineSession, mode: 'day' | 'week' = 'day'): Promise<{ label: string; meta: LeagueMeta }> {
-  const res = await call(`action=advance&league=${s.league}&token=${s.token}&mode=${mode}`, { method: 'POST' });
-  return await res.json() as { label: string; meta: LeagueMeta };
+export async function setAutoAdvance(s: OnlineSession, auto: boolean): Promise<LeagueMeta> {
+  const res = await call(`action=settings&league=${s.league}&token=${s.token}&auto=${auto ? 1 : 0}`, { method: 'POST' });
+  return (await res.json()).meta as LeagueMeta;
+}
+/** commissioner: send in your moves and play the day, in one trip. The new day comes back. */
+export async function advanceLeague(s: OnlineSession, g: GameState, mode: 'day' | 'week' = 'day'): Promise<{ world: GameState; label: string }> {
+  const res = await call(`action=advance&league=${s.league}&token=${s.token}&mode=${mode}&base=${s.version}`, { method: 'POST', body: await gzip(JSON.stringify(g)), headers: { 'content-type': 'application/octet-stream' } });
+  return { world: await readWorld(s, res), label: labelOf(res) };
 }
 export async function takeJobOnline(s: OnlineSession, teamId: string): Promise<void> {
   await call(`action=job&league=${s.league}&token=${s.token}&teamId=${encodeURIComponent(teamId)}`, { method: 'POST' });

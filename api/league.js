@@ -13477,6 +13477,16 @@ function syncMeta(meta, s) {
 function note2(meta, text) {
   meta.log = [{ at: Date.now(), text }, ...meta.log].slice(0, 50);
 }
+function heal(s, meta) {
+  const turn = s.league?.turn;
+  if (turn == null || turn <= meta.version) return false;
+  meta.version = turn;
+  meta.lastAdvanced = Date.now();
+  for (const m of meta.members) m.ready = false;
+  syncMeta(meta, s);
+  note2(meta, `Advanced to ${labelOf(s)}.`);
+  return true;
+}
 function mergeTurn(S2, U, coachId) {
   if (U.user.coachId !== coachId) return "That save belongs to a different coach.";
   switchHuman(S2, coachId);
@@ -13573,18 +13583,49 @@ function runTurn(S2, mode = "day") {
   return labelOf(S2);
 }
 function leagueHandlers(store2) {
+  const cache = /* @__PURE__ */ new Map();
+  const CACHE_MS = 15e3;
+  const remember = (meta) => {
+    cache.delete(meta.id);
+    cache.set(meta.id, { meta, at: Date.now() });
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+  };
+  async function saveMeta(meta) {
+    await store2.put(`leagues/${meta.id}/meta.json`, JSON.stringify(meta));
+    remember(meta);
+  }
   async function update(id, fn) {
     for (let attempt = 0; attempt < 4; attempt++) {
       const st = await loadState(store2, id, true), mt = await loadMeta(store2, id);
-      if (!st || !mt) return fail("No league with that code.", 404);
-      const res = fn(st.state, mt.meta);
-      if (res && res.status >= 400) return res;
+      if (!st || !mt) return { res: fail("No league with that code.", 404) };
+      const healed = heal(st.state, mt.meta);
+      const ctx = { dirty: true };
+      const res = fn(st.state, mt.meta, ctx);
+      if (res && res.status >= 400) {
+        if (healed) await saveMeta(mt.meta);
+        return { res };
+      }
       syncMeta(mt.meta, st.state);
-      if (!await store2.put(`leagues/${id}/state.json.gz`, packState(st.state), st.etag)) continue;
-      await store2.put(`leagues/${id}/meta.json`, JSON.stringify(mt.meta));
-      return res ?? json({ ok: true, meta: publicMeta(mt.meta) });
+      if (ctx.dirty && !await store2.put(`leagues/${id}/state.json.gz`, packState(st.state), st.etag)) continue;
+      await saveMeta(mt.meta);
+      return { res: res ?? json({ ok: true, meta: publicMeta(mt.meta) }), state: st.state, meta: mt.meta };
     }
-    return fail("The league is busy. Try again in a moment.", 409);
+    return { res: fail("The league is busy. Try again in a moment.", 409) };
+  }
+  function tryAdvance(s, meta, mode) {
+    const out = runTurn(s, mode);
+    if (out.startsWith("waiting:")) return meta.members.find((m) => m.coachId === out.slice(8))?.name ?? "a coach";
+    meta.version++;
+    ensureLeague(s);
+    s.league.turn = meta.version;
+    meta.lastAdvanced = Date.now();
+    for (const m of meta.members) m.ready = false;
+    note2(meta, `Advanced to ${out}.`);
+    return null;
+  }
+  function worldFor(d, coachId) {
+    switchHuman(d.state, coachId);
+    return new Response(packState(d.state), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store", "x-version": String(d.meta.version), "x-label": encodeURIComponent(d.meta.label) } });
   }
   const member = (meta, token) => token && TOKEN_RE.test(token) ? meta.members.find((m) => m.token === token) : void 0;
   return {
@@ -13613,10 +13654,16 @@ function leagueHandlers(store2) {
         }
         if (!ID_RE.test(id)) return fail("League codes are 6 letters and numbers.");
         if (action === "meta") {
-          const mt2 = await loadMeta(store2, id);
-          if (!mt2) return fail("No league with that code.", 404);
-          const me2 = member(mt2.meta, token);
-          return json({ meta: publicMeta(mt2.meta), me: me2 ? me2.coachId : null });
+          const known = Number(u.searchParams.get("v")) || 0;
+          const hit = cache.get(id);
+          let meta = hit && Date.now() - hit.at < CACHE_MS && hit.meta.version >= known && u.searchParams.get("fresh") !== "1" ? hit.meta : null;
+          if (!meta) {
+            meta = (await loadMeta(store2, id))?.meta ?? null;
+            if (!meta) return fail("No league with that code.", 404);
+            remember(meta);
+          }
+          const me2 = member(meta, token);
+          return json({ meta: publicMeta(meta), me: me2 ? me2.coachId : null });
         }
         if (action === "join" && request.method === "POST") {
           const body = await request.json();
@@ -13626,7 +13673,7 @@ function leagueHandlers(store2) {
           const archetype = String(co.archetype ?? "Recruiter") in ARCHETYPE_INFO ? co.archetype : "Recruiter";
           if (!first || !last) return fail("Enter your coach\u2019s name.");
           let out;
-          const res = await update(id, (s, meta) => {
+          const { res } = await update(id, (s, meta) => {
             if (meta.members.length >= MAX_MEMBERS) return fail(`Leagues hold up to ${MAX_MEMBERS} coaches.`);
             if (!s.teams[teamId]) return fail("Pick a school.");
             if (isHuman(s, teamId)) return fail(`${s.teams[teamId].school} already has a coach in this league.`);
@@ -13646,6 +13693,7 @@ function leagueHandlers(store2) {
         if (action === "state") {
           const st = await loadState(store2, id);
           if (!st) return fail("No league with that code.", 404);
+          if (heal(st.state, mt.meta)) await saveMeta(mt.meta);
           switchHuman(st.state, me.coachId);
           return new Response(packState(st.state), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store", "x-version": String(mt.meta.version) } });
         }
@@ -13653,51 +13701,67 @@ function leagueHandlers(store2) {
           const base = Number(u.searchParams.get("base"));
           const ready = u.searchParams.get("ready") === "1";
           const U = JSON.parse(dec2(gunzipSync(new Uint8Array(await request.arrayBuffer()))));
-          return update(id, (s, meta) => {
-            if (base !== meta.version) return fail("The league has moved on since you loaded it. Reload to get the latest week.", 409);
+          let advanced = false;
+          const d = await update(id, (s, meta) => {
+            advanced = false;
+            if (base !== meta.version) return fail("The league has moved on since you loaded it. Reload to get the latest day.", 409);
             const err = mergeTurn(s, U, me.coachId);
             if (err) return fail(err, 409);
-            const m = meta.members.find((x) => x.coachId === me.coachId);
-            m.ready = ready;
+            meta.members.find((x) => x.coachId === me.coachId).ready = ready;
+            if (ready && meta.auto !== false && meta.members.every((x) => x.ready)) advanced = tryAdvance(s, meta, "day") === null;
             return null;
           });
+          return d.res.status >= 400 || !advanced ? d.res : worldFor(d, me.coachId);
         }
         if (action === "ready" && request.method === "POST") {
           me.ready = u.searchParams.get("ready") === "1";
-          await store2.put(`leagues/${id}/meta.json`, JSON.stringify(mt.meta));
+          await saveMeta(mt.meta);
+          return json({ ok: true, meta: publicMeta(mt.meta) });
+        }
+        if (action === "settings" && request.method === "POST") {
+          if (me.coachId !== mt.meta.commissioner) return fail("Only the commissioner can change league settings.", 403);
+          mt.meta.auto = u.searchParams.get("auto") !== "0";
+          note2(mt.meta, mt.meta.auto ? "The day now plays by itself when every coach is ready." : "The commissioner now advances each day by hand.");
+          await saveMeta(mt.meta);
           return json({ ok: true, meta: publicMeta(mt.meta) });
         }
         if (action === "job" && request.method === "POST") {
           const teamId = u.searchParams.get("teamId") ?? "";
-          return update(id, (s, meta) => {
+          return (await update(id, (s, meta) => {
             switchHuman(s, me.coachId);
             if (!s.user.offers.some((o) => o.teamId === teamId)) return fail("That job isn\u2019t on the table.");
             if (isHuman(s, teamId)) return fail("Another coach in the league already has that job.");
             takeJob(s, teamId);
             note2(meta, `${me.name} took the ${s.teams[teamId].school} job.`);
             return null;
-          });
+          })).res;
         }
         if (action === "advance" && request.method === "POST") {
-          const allReady = mt.meta.members.every((m) => m.ready);
-          if (!allReady && me.coachId !== mt.meta.commissioner) return fail("Waiting on every coach to click Ready (or the commissioner).", 403);
-          let label = "";
+          const isComm = me.coachId === mt.meta.commissioner;
           const mode = u.searchParams.get("mode") === "week" ? "week" : "day";
-          const res = await update(id, (s, meta) => {
-            const out = runTurn(s, mode);
-            if (out.startsWith("waiting:")) {
-              const who = meta.members.find((m) => m.coachId === out.slice(8));
-              return fail(`Waiting on ${who?.name ?? "a coach"} to accept a job offer.`, 409);
+          const baseQ = u.searchParams.get("base");
+          const base = baseQ == null ? null : Number(baseQ);
+          const buf = new Uint8Array(await request.arrayBuffer());
+          const U = buf.length ? JSON.parse(dec2(gunzipSync(buf))) : null;
+          let blocked = null;
+          const d = await update(id, (s, meta, ctx) => {
+            blocked = null;
+            if (base != null && meta.version !== base) {
+              ctx.dirty = false;
+              return null;
             }
-            label = out;
-            meta.version++;
-            meta.lastAdvanced = Date.now();
-            for (const m of meta.members) m.ready = false;
-            note2(meta, `Advanced to ${out}.`);
+            if (U) {
+              const err = mergeTurn(s, U, me.coachId);
+              if (err) return fail(err, 409);
+              meta.members.find((x) => x.coachId === me.coachId).ready = true;
+            }
+            if (!isComm && !meta.members.every((m) => m.ready)) return fail("Waiting on every coach to click Ready (or the commissioner).", 403);
+            blocked = tryAdvance(s, meta, mode);
             return null;
           });
-          if (res.status >= 400) return res;
-          return json({ ok: true, label, meta: (await res.json()).meta });
+          if (d.res.status >= 400) return d.res;
+          if (blocked) return fail(`Waiting on ${blocked} to accept a job offer.`, 409);
+          return worldFor(d, me.coachId);
         }
         return fail("Unknown action.");
       } catch (e) {

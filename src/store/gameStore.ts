@@ -21,7 +21,7 @@ import { ensurePros } from '../engine/pros';
 import { ensurePstats } from '../engine/pstats';
 import { ensureRivalries, rivalCrowd } from '../engine/rivalry';
 import { facilityCrowd, ensureBuild } from '../engine/facilities';
-import { advanceLeague, downloadLeague, leagueMeta, sessionFor, setReady, submitTurn, takeJobOnline, type LeagueMeta, type OnlineSession } from './online';
+import { advanceLeague, downloadLeague, leagueMeta, sessionFor, setAutoAdvance, setReady, submitTurn, takeJobOnline, type LeagueMeta, type OnlineSession } from './online';
 import { isHuman } from '../engine/league';
 
 export type Screen =
@@ -68,8 +68,11 @@ interface Store {
   /** which league action is running ('submit' | 'advance' | 'load' | 'ready' | '') */
   onlineBusy: string;
   /** check the league; when it has moved on, load the new day */
-  refreshOnline(opts?: { quiet?: boolean }): Promise<void>;
+  refreshOnline(opts?: { quiet?: boolean; fresh?: boolean }): Promise<void>;
   loadOnline(): Promise<void>;
+  /** put a day the league server just sent on screen */
+  enterOnlineDay(world: GameState): Promise<void>;
+  setAutoOnline(auto: boolean): Promise<void>;
   submitOnline(ready: boolean): Promise<void>;
   unreadyOnline(): Promise<void>;
   advanceOnline(mode: 'day' | 'week'): Promise<void>;
@@ -120,10 +123,13 @@ export const useGame = create<Store>((set, get) => ({
     const on = get().online;
     if (!on || get().onlineBusy) return;
     try {
-      const meta = await leagueMeta(on.league, on.token);
-      if (get().online?.league !== on.league) return;
-      const wasReady = get().onlineMeta?.members.find((m) => m.coachId === on.coachId)?.ready;
-      set({ onlineMeta: meta });
+      const meta = await leagueMeta(on.league, on.token, { v: on.version, fresh: opts.fresh });
+      // something else started (or finished) while we were asking: its answer is newer than this one
+      const now = get().online;
+      if (now?.league !== on.league || now.version !== on.version || get().onlineBusy) return;
+      const old = get().onlineMeta;
+      const wasReady = old?.members.find((m) => m.coachId === on.coachId)?.ready;
+      if (JSON.stringify(old) !== JSON.stringify(meta)) set({ onlineMeta: meta });
       // the league moved on: bring in the new day (not in the middle of a live game)
       if (meta.version > on.version && !get().live) {
         await get().loadOnline();
@@ -132,18 +138,19 @@ export const useGame = create<Store>((set, get) => ({
     } catch (e) { if (!opts.quiet) get().toast((e as Error).message, 'bad'); }
   },
 
+  async enterOnlineDay(world) {
+    const keep = get().screen;
+    await get().loadState(world);
+    set({ screen: keep === 'league' ? 'league' : 'home' });
+    const s2 = get().online;
+    if (s2) { try { set({ onlineMeta: await leagueMeta(s2.league, s2.token, { v: s2.version }) }); } catch { /* the next check picks it up */ } }
+  },
+
   async loadOnline() {
     const on = get().online;
     if (!on) return;
     set({ onlineBusy: 'load' });
-    try {
-      const keep = get().screen;
-      const g = await downloadLeague(on);
-      await get().loadState(g);
-      set({ screen: keep === 'league' ? 'league' : 'home' });
-      const s2 = get().online;
-      if (s2) set({ onlineMeta: await leagueMeta(s2.league, s2.token) });
-    } catch (e) { get().toast((e as Error).message, 'bad'); }
+    try { await get().enterOnlineDay(await downloadLeague(on)); } catch (e) { get().toast((e as Error).message, 'bad'); }
     set({ onlineBusy: '' });
   },
 
@@ -152,13 +159,21 @@ export const useGame = create<Store>((set, get) => ({
     if (!on || !g || get().onlineBusy) return;
     set({ onlineBusy: 'submit' });
     try {
-      await get().save();
-      set({ onlineMeta: await submitTurn(on, g, ready) });
-      get().toast(ready ? 'Turn submitted. You’re ready.' : 'Turn saved to the league.', 'good');
+      const saving = get().save();
+      const r = await submitTurn(on, g, ready);
+      await saving;
+      if (r.world) {
+        // you were the last one in: the server played the day and sent it straight back
+        await get().enterOnlineDay(r.world);
+        get().toast(`Everyone was ready. New day: ${r.label}`, 'good');
+      } else {
+        if (r.meta) set({ onlineMeta: r.meta });
+        get().toast(ready ? 'Turn submitted. You’re ready.' : 'Turn saved to the league.', 'good');
+      }
     } catch (e) {
       get().toast((e as Error).message, 'bad');
       set({ onlineBusy: '' });
-      if ((e as Error & { status?: number }).status === 409) await get().refreshOnline({ quiet: true });
+      if ((e as Error & { status?: number }).status === 409) await get().refreshOnline({ quiet: true, fresh: true });
     }
     set({ onlineBusy: '' });
   },
@@ -171,22 +186,29 @@ export const useGame = create<Store>((set, get) => ({
     set({ onlineBusy: '' });
   },
 
+  async setAutoOnline(auto) {
+    const on = get().online;
+    if (!on || get().onlineBusy) return;
+    set({ onlineBusy: 'ready' });
+    try { set({ onlineMeta: await setAutoAdvance(on, auto) }); } catch (e) { get().toast((e as Error).message, 'bad'); }
+    set({ onlineBusy: '' });
+  },
+
   async advanceOnline(mode) {
     const on = get().online, g = get().game;
     if (!on || !g || get().onlineBusy) return;
     set({ onlineBusy: 'advance', busy: { label: 'The league is playing its games…', progress: 0.5 } });
     try {
-      // the commissioner's latest moves go in first
-      await get().save();
-      await submitTurn(on, g, true);
-      const r = await advanceLeague(on, mode);
-      set({ onlineBusy: '' });
-      await get().loadOnline();
+      // one trip: the commissioner's latest moves go up, the new day comes back
+      const saving = get().save();
+      const r = await advanceLeague(on, g, mode);
+      await saving;
+      await get().enterOnlineDay(r.world);
       get().toast(`League advanced: ${r.label}`, 'good');
     } catch (e) {
       set({ busy: null, onlineBusy: '' });
       get().toast((e as Error).message, 'bad');
-      await get().refreshOnline({ quiet: true });
+      await get().refreshOnline({ quiet: true, fresh: true });
     }
     set({ busy: null, onlineBusy: '' });
   },

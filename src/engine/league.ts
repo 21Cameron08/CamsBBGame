@@ -30,7 +30,11 @@ type RecView = [number, Recruit['userWeek'], Recruit['userPromise']];
 type PortalView = [number, number, boolean];
 const blankWeek = (): Recruit['userWeek'] => ({ call: false, text: false, asst: false, hc: false, visit: false, scout: 0 });
 export interface HumanSlot { coachId: string; name: string; data?: PerCoach }
-export interface LeagueState { humans: HumanSlot[]; current: string }
+export interface LeagueState {
+  humans: HumanSlot[]; current: string;
+  /** online leagues: how many times the server has advanced this world */
+  turn?: number;
+}
 
 const KEYS = ['user', 'inbox', 'staff', 'development', 'locker', 'scheduling', 'radio', 'playbook'] as const;
 
