@@ -2541,6 +2541,9 @@ function userFor(state, coachId) {
   if (coachId === state.user.coachId) return state.user;
   return state.league?.humans.find((h2) => h2.coachId === coachId)?.data?.user;
 }
+function humanUsers(state) {
+  return humanCoachIds(state).map((c) => userFor(state, c)).filter((u) => !!u);
+}
 function humanTeamIds(state) {
   return humanCoachIds(state).map((c) => userFor(state, c)?.teamId).filter((t) => !!t);
 }
@@ -2791,9 +2794,9 @@ function openFacilities(state) {
     for (const p of done2) {
       pb2.levels[p.key] = Math.max(pb2.levels[p.key], p.level);
       if (isHuman(state, pb2.teamId)) asTeam(state, pb2.teamId, () => {
-        const name2 = pb2.names[p.key] ?? FACILITIES[p.key].name;
-        state.user.moments.push({ kind: "facility", teamId: pb2.teamId, key: p.key, level: p.level, name: name2 });
-        addNews(state, { kind: "user", headline: `Ribbon cutting: ${state.teams[pb2.teamId].school} opens its level ${p.level} ${name2}`, body: FACILITIES[p.key].desc, teams: [pb2.teamId], important: true });
+        const name3 = pb2.names[p.key] ?? FACILITIES[p.key].name;
+        state.user.moments.push({ kind: "facility", teamId: pb2.teamId, key: p.key, level: p.level, name: name3 });
+        addNews(state, { kind: "user", headline: `Ribbon cutting: ${state.teams[pb2.teamId].school} opens its level ${p.level} ${name3}`, body: FACILITIES[p.key].desc, teams: [pb2.teamId], important: true });
       });
     }
     syncRating(state, pb2);
@@ -4541,24 +4544,24 @@ function recordSeasonEnd(state, silent = false) {
   const season = state.season;
   for (const p of Object.values(state.players)) {
     if (!p.teamId || !p.stats.gp) continue;
-    const name2 = `${p.first} ${p.last}`;
+    const name3 = `${p.first} ${p.last}`;
     for (const cat of SEASON_CATS) {
       const v2 = cat.get(p.stats);
       if (v2 == null || v2 <= 0) continue;
-      place(c, "season", cat, { v: v2, n: name2, s: season, p: p.id }, p.teamId, (x) => x.p === p.id && x.s === season);
+      place(c, "season", cat, { v: v2, n: name3, s: season, p: p.id }, p.teamId, (x) => x.p === p.id && x.s === season);
     }
-    careerFor(c, p.id, name2, p.teamId, p.career, season);
+    careerFor(c, p.id, name3, p.teamId, p.career, season);
   }
   for (const t of Object.values(state.teams)) teamSeason(c, t, season, t.record.w, t.record.l, t.record.pf, t.record.pa);
   if (!silent) reportChanges({ ...c, silent: false }, before, uid);
 }
-function careerFor(c, id, name2, teamId, career, season) {
+function careerFor(c, id, name3, teamId, career, season) {
   const all = sumLines(career);
   const here = sumLines(career.filter((l) => l.teamId === teamId));
   for (const cat of CAREER_CATS) {
     const vl = cat.get(all), vp = cat.get(here);
-    if (vl != null && vl > 0) insert(c.rb.league.career[cat.id] ??= [], { v: vl, n: name2, t: teamId, s: season, p: id }, LEAGUE_N, cat, (x) => x.p === id);
-    if (vp != null && vp > 0) insert(program(c.rb, teamId).career[cat.id] ??= [], { v: vp, n: name2, s: season, p: id }, nFor(c.rb, teamId), cat, (x) => x.p === id);
+    if (vl != null && vl > 0) insert(c.rb.league.career[cat.id] ??= [], { v: vl, n: name3, t: teamId, s: season, p: id }, LEAGUE_N, cat, (x) => x.p === id);
+    if (vp != null && vp > 0) insert(program(c.rb, teamId).career[cat.id] ??= [], { v: vp, n: name3, s: season, p: id }, nFor(c.rb, teamId), cat, (x) => x.p === id);
   }
 }
 function backfill(state) {
@@ -4569,17 +4572,17 @@ function backfill(state) {
   for (const p of Object.values(state.players)) {
     const lines = p.career.filter((l) => done2(l.season));
     if (!lines.length) continue;
-    const name2 = `${p.first} ${p.last}`;
+    const name3 = `${p.first} ${p.last}`;
     for (const l of lines) {
       first = Math.min(first, l.season);
       for (const cat of SEASON_CATS) {
         const v2 = cat.get(l);
         if (v2 == null || v2 <= 0) continue;
-        place(c, "season", cat, { v: v2, n: name2, s: l.season, p: p.id }, l.teamId, (x) => x.p === p.id && x.s === l.season);
+        place(c, "season", cat, { v: v2, n: name3, s: l.season, p: p.id }, l.teamId, (x) => x.p === p.id && x.s === l.season);
       }
     }
     const last = lines[lines.length - 1];
-    for (const teamId of new Set(lines.map((l) => l.teamId))) careerFor(c, p.id, name2, teamId, lines, last.season);
+    for (const teamId of new Set(lines.map((l) => l.teamId))) careerFor(c, p.id, name3, teamId, lines, last.season);
   }
   for (const t of Object.values(state.teams)) {
     for (const h2 of t.history) {
@@ -5786,11 +5789,11 @@ function rivalryCoachMove(state, fromId, toId, last, isUser2) {
   if (!isUser2 && Math.max(state.teams[fromId]?.prestige ?? 0, state.teams[toId]?.prestige ?? 0) < 55) return;
   addHeat(state, fromId, toId, isUser2 ? 55 : 30, { kind: "coach", detail: last, text: `Coach ${last} left ${state.teams[fromId]?.school} for ${state.teams[toId]?.school}, and ${state.teams[fromId]?.school} fans haven't forgiven him.` });
 }
-function rivalryTransfer(state, fromId, toId, name2, userInvolved) {
-  addHeat(state, fromId, toId, userInvolved ? 14 : 10, { kind: "portal", text: `${name2} transferred from ${state.teams[fromId]?.school} to ${state.teams[toId]?.school}.` });
+function rivalryTransfer(state, fromId, toId, name3, userInvolved) {
+  addHeat(state, fromId, toId, userInvolved ? 14 : 10, { kind: "portal", text: `${name3} transferred from ${state.teams[fromId]?.school} to ${state.teams[toId]?.school}.` });
 }
-function rivalryRecruit(state, winnerId, name2, stars) {
-  addHeat(state, state.user.teamId, winnerId, stars >= 5 ? 9 : 6, { kind: "recruiting", text: `${state.teams[winnerId]?.school} beat ${state.teams[state.user.teamId]?.school} for ${name2}, and the recruiting wars have turned personal.` });
+function rivalryRecruit(state, winnerId, name3, stars) {
+  addHeat(state, state.user.teamId, winnerId, stars >= 5 ? 9 : 6, { kind: "recruiting", text: `${state.teams[winnerId]?.school} beat ${state.teams[state.user.teamId]?.school} for ${name3}, and the recruiting wars have turned personal.` });
 }
 function rivalrySeasonEnd(state) {
   const book2 = rivalryBook(state);
@@ -6686,6 +6689,14 @@ var ord = (n) => {
 };
 
 // src/engine/recruiting.ts
+var RECRUIT_ACTIONS = {
+  text: { label: "Text", hours: 1, pts: 2.5, desc: "Quick check-in. Small relationship boost." },
+  call: { label: "Phone Call", hours: 3, pts: 5.5, desc: "Weekly call with the prospect. Solid boost." },
+  asst: { label: "Assistant Visit", hours: 6, pts: 8, desc: "Send an assistant to watch him play." },
+  hc: { label: "Head Coach Visit", hours: 12, pts: 14, desc: "In-home visit from you. Big boost." },
+  visit: { label: "Official Visit", hours: 16, pts: 20, desc: "Bring him to campus. Boosted by fan hype & winning. Once per recruit." },
+  scout: { label: "Scout", hours: 3, pts: 0, desc: "Evaluate film. Reveals more accurate ratings." }
+};
 var PRIORITY_KEYS = ["nil", "pt", "prestige", "proximity", "coach", "pro", "academics", "winning"];
 var STORYLINES = [
   "Son of a former NBA player",
@@ -6731,6 +6742,9 @@ function genPriorities(type, stars, traits) {
   const sum = PRIORITY_KEYS.reduce((s, k) => s + Math.max(0.05, p[k]), 0);
   for (const k of PRIORITY_KEYS) p[k] = Math.max(0.05, p[k]) / sum;
   return p;
+}
+function topPriorities(p, n = 3) {
+  return [...PRIORITY_KEYS].sort((a, b) => p[b] - p[a]).slice(0, n);
 }
 function generateClass(state, classYear) {
   const out = [];
@@ -7097,6 +7111,7 @@ function buildDecision(state, r, teamId, odds, week) {
   };
 }
 function decideRecruits(state, week) {
+  const visiting = new Set(humanUsers(state).flatMap((u) => (u.visits ?? []).map((v2) => v2.recruitId)));
   buildDepthCache(state);
   buildCommitCache(state);
   spotsCache.clear();
@@ -7115,6 +7130,7 @@ function decideRecruits(state, week) {
       const second = elig[1]?.interest ?? 0;
       const ready = week >= r.decisionWeek && top >= 55 || earlyReady(top, second) || week >= 32;
       if (!ready) continue;
+      if (visiting.has(r.id) && week < 32) continue;
       if (!rng.chance(week >= r.decisionWeek ? 0.55 : 0.25)) continue;
       const choice = rng.weighted(elig, elig.map((o) => o.p));
       r.committed = choice.teamId;
@@ -7140,9 +7156,9 @@ function refreshRecruitInterest(state) {
       for (const s of r.schools) s.interest = interestOf(state, r, s);
       r.schools.sort((a, b) => b.interest - a.interest);
       if (r.schools.length > 10) {
-        const mine = r.schools.find((s) => s.teamId === uid);
+        const keep = r.schools.filter((s) => s.teamId === uid || isHuman(state, s.teamId));
         r.schools = r.schools.slice(0, 10);
-        if (mine && !r.schools.includes(mine)) r.schools.push(mine);
+        for (const mine of keep) if (!r.schools.includes(mine)) r.schools.push(mine);
       }
     }
   } finally {
@@ -8362,12 +8378,12 @@ function mediaDayPresser(state) {
     });
   } else if (rivalGame) {
     const rv = state.teams[rivalGame.home === team.id ? rivalGame.away : rivalGame.home];
-    const name2 = rvRec?.name;
+    const name3 = rvRec?.name;
     cands.push({
       key: "md.rival",
       topic: "rival",
       w: 6,
-      build: () => makeQ(team, { role: "tv" }, `Fans already have ${state.calendar[rivalGame.day]?.date ? "the date" : "it"} circled: ${rv.school}${name2 ? `, ${name2}` : ""}. How much do your guys talk about that game?`, [
+      build: () => makeQ(team, { role: "tv" }, `Fans already have ${state.calendar[rivalGame.day]?.date ? "the date" : "it"} circled: ${rv.school}${name3 ? `, ${name3}` : ""}. How much do your guys talk about that game?`, [
         A("fiery", `Every day. That's the one. Everybody in this building knows it.`, [{ kind: "hype", delta: 6 }, { kind: "morale", target: "team", delta: 2 }]),
         A("humble", `It's a great rivalry, and we respect them. But it's one game on the schedule.`, [{ kind: "mediaRep", delta: 3 }]),
         A("joke", `I'm not allowed to say their name in my house. My kids won't let me.`, [{ kind: "hype", delta: 4 }, { kind: "mediaRep", delta: 2 }])
@@ -9853,8 +9869,8 @@ function grades(state) {
   const n = rows.length;
   ps.grades = rows.map((r, i) => {
     const pct = i / Math.max(1, n);
-    const grade = pct < 0.03 ? "A+" : pct < 0.1 ? "A" : pct < 0.2 ? "A-" : pct < 0.32 ? "B+" : pct < 0.45 ? "B" : pct < 0.58 ? "B-" : pct < 0.7 ? "C+" : pct < 0.8 ? "C" : pct < 0.9 ? "D" : "F";
-    return { ...r, grade };
+    const grade2 = pct < 0.03 ? "A+" : pct < 0.1 ? "A" : pct < 0.2 ? "A-" : pct < 0.32 ? "B+" : pct < 0.45 ? "B" : pct < 0.58 ? "B-" : pct < 0.7 ? "C+" : pct < 0.8 ? "C" : pct < 0.9 ? "D" : "F";
+    return { ...r, grade: grade2 };
   });
   const winners = ps.grades.slice(0, 3).map((g) => state.teams[g.teamId].school);
   const mine = ps.grades.find((g) => g.teamId === state.user.teamId);
@@ -9988,7 +10004,7 @@ function resolveTampering(state) {
     const p = state.players[a.playerId];
     if (!p || !p.teamId || p.teamId === mine.id || p.inPortal) continue;
     const his = state.teams[p.teamId];
-    const name2 = `${p.first} ${p.last}`;
+    const name3 = `${p.first} ${p.last}`;
     const odds = tamperOdds(state, p, a.nil);
     if (rng.chance(odds.caught)) {
       T.strikes++;
@@ -10003,10 +10019,10 @@ function resolveTampering(state) {
       ps.hours = 0;
       if (T.strikes >= 2) T.banned = true;
       p.morale = clamp(p.morale + 6, 0, 100);
-      T.log.unshift({ day: ps.day, playerId: p.id, name: name2, from: his.id, result: "caught", fine });
-      addHeat(state, his.id, mine.id, 16, { kind: "portal", text: `${his.school} accused ${mine.school} of tampering with ${name2}.` });
-      addNews(state, { kind: "portal", headline: `${his.school} accuses ${mine.school} of tampering with ${name2}`, body: `${his.school} says ${mine.school}'s staff contacted ${name2} while he was still on its roster. ${mine.school} has been fined ${fmtMoney(fine)}, paid to ${his.school}'s collective.${T.strikes >= 2 ? " It is the second allegation this offseason, and the NCAA has opened an inquiry." : ""}`, teams: [mine.id, his.id], important: true, personId: p.id, personKind: "player" });
-      feed(ps, { kind: "user", text: `\u{1F6A8} Caught: ${his.school} reported your approach to ${name2}. Fined ${fmtMoney(fine)}, and compliance is cutting your portal hours for the rest of the window${T.banned ? ". No more approaches this spring" : ""}.`, playerId: p.id, teamId: his.id, big: true });
+      T.log.unshift({ day: ps.day, playerId: p.id, name: name3, from: his.id, result: "caught", fine });
+      addHeat(state, his.id, mine.id, 16, { kind: "portal", text: `${his.school} accused ${mine.school} of tampering with ${name3}.` });
+      addNews(state, { kind: "portal", headline: `${his.school} accuses ${mine.school} of tampering with ${name3}`, body: `${his.school} says ${mine.school}'s staff contacted ${name3} while he was still on its roster. ${mine.school} has been fined ${fmtMoney(fine)}, paid to ${his.school}'s collective.${T.strikes >= 2 ? " It is the second allegation this offseason, and the NCAA has opened an inquiry." : ""}`, teams: [mine.id, his.id], important: true, personId: p.id, personKind: "player" });
+      feed(ps, { kind: "user", text: `\u{1F6A8} Caught: ${his.school} reported your approach to ${name3}. Fined ${fmtMoney(fine)}, and compliance is cutting your portal hours for the rest of the window${T.banned ? ". No more approaches this spring" : ""}.`, playerId: p.id, teamId: his.id, big: true });
       state.inbox.unshift({
         id: `tmp${state.season}${ps.day}${p.id}`,
         day: state.day,
@@ -10015,8 +10031,8 @@ function resolveTampering(state) {
         fromRole: mine.school,
         resolved: false,
         priority: true,
-        subject: `Tampering allegation: ${name2}`,
-        body: `${his.school} filed a complaint about our contact with ${name2}. It cost us ${fmtMoney(fine)}, and I had to take a very unpleasant phone call.${T.banned ? " That\u2019s twice. You\u2019re done making calls like that this spring." : " Don\u2019t let there be a second one."}`,
+        subject: `Tampering allegation: ${name3}`,
+        body: `${his.school} filed a complaint about our contact with ${name3}. It cost us ${fmtMoney(fine)}, and I had to take a very unpleasant phone call.${T.banned ? " That\u2019s twice. You\u2019re done making calls like that this spring." : " Don\u2019t let there be a second one."}`,
         choices: [{ label: "Understood.", effects: [] }]
       });
       if (isUser(state, his.id)) asTeam(state, his.id, () => state.inbox.unshift({
@@ -10026,10 +10042,10 @@ function resolveTampering(state) {
         from: "Compliance",
         fromRole: his.school,
         resolved: false,
-        subject: `${mine.school} tampered with ${name2}`,
+        subject: `${mine.school} tampered with ${name3}`,
         personId: p.id,
         personKind: "player",
-        body: `${name2} told us ${mine.school}'s staff reached out to him. We reported it, and ${fmtMoney(fine)} from their fine went into our NIL pool.`,
+        body: `${name3} told us ${mine.school}'s staff reached out to him. We reported it, and ${fmtMoney(fine)} from their fine went into our NIL pool.`,
         choices: [{ label: "Good.", effects: [] }]
       }));
       continue;
@@ -10049,8 +10065,8 @@ function resolveTampering(state) {
         e.rank = peer.rank;
       }
       e.decideDay = clamp(ps.day + rng.int(1, 2), ps.day + 1, ps.maxDays);
-      T.log.unshift({ day: ps.day, playerId: p.id, name: name2, from: his.id, result: "entered" });
-      feed(ps, { kind: "user", text: `\u{1F92B} It worked: ${name2} (${his.school}) is entering the portal, and you\u2019re out in front. Now close the deal before someone else does.`, playerId: p.id, teamId: his.id, big: true });
+      T.log.unshift({ day: ps.day, playerId: p.id, name: name3, from: his.id, result: "entered" });
+      feed(ps, { kind: "user", text: `\u{1F92B} It worked: ${name3} (${his.school}) is entering the portal, and you\u2019re out in front. Now close the deal before someone else does.`, playerId: p.id, teamId: his.id, big: true });
       if (isUser(state, his.id)) asTeam(state, his.id, () => state.inbox.unshift({
         id: `tmpl${state.season}${ps.day}${p.id}`,
         day: state.day,
@@ -10059,16 +10075,16 @@ function resolveTampering(state) {
         fromRole: "Transfer portal",
         resolved: false,
         priority: true,
-        subject: `${name2} is entering the portal`,
+        subject: `${name3} is entering the portal`,
         personId: p.id,
         personKind: "player",
-        body: `${name2} told the staff he's leaving. Word is another program got to him first. He's in the portal now; you can still make your pitch there.`,
+        body: `${name3} told the staff he's leaving. Word is another program got to him first. He's in the portal now; you can still make your pitch there.`,
         choices: [{ label: "We\u2019ll see about that.", effects: [] }]
       }));
       continue;
     }
-    T.log.unshift({ day: ps.day, playerId: p.id, name: name2, from: his.id, result: "refused" });
-    feed(ps, { kind: "user", text: `${name2}'s people passed. He\u2019s staying at ${his.school}, and nobody\u2019s the wiser.`, playerId: p.id, teamId: his.id });
+    T.log.unshift({ day: ps.day, playerId: p.id, name: name3, from: his.id, result: "refused" });
+    feed(ps, { kind: "user", text: `${name3}'s people passed. He\u2019s staying at ${his.school}, and nobody\u2019s the wiser.`, playerId: p.id, teamId: his.id });
   }
   T.log = T.log.slice(0, 30);
 }
@@ -10958,10 +10974,10 @@ function finaleEpisode(c) {
   }
   const h2 = U.history.find((x) => x.season === state.season);
   if (h2) {
-    const grade = h2.postseason === "Champion" ? "A+" : DEEP2.includes(h2.postseason) ? "A" : ["Elite Eight", "Sweet 16"].includes(h2.postseason) ? "B+" : h2.ncaaSeed != null ? "B" : h2.w > h2.l ? "C" : h2.w * 2 > h2.l ? "D" : "F";
+    const grade2 = h2.postseason === "Champion" ? "A+" : DEEP2.includes(h2.postseason) ? "A" : ["Elite Eight", "Sweet 16"].includes(h2.postseason) ? "B+" : h2.ncaaSeed != null ? "B" : h2.w > h2.l ? "C" : h2.w * 2 > h2.l ? "D" : "F";
     const L = [D(`${U.school}'s season: ${h2.w}-${h2.l}${h2.postseason ? `, ${h2.postseason === "Champion" ? "national champions" : h2.postseason === "Runner-up" ? "national runner-up" : h2.postseason}` : ""}.`)];
-    L.push(S(`My grade for Coach ${coach.last}: ${grade}.`, grade.startsWith("A") ? "good" : grade === "F" ? "hot" : void 0));
-    L.push(grade.startsWith("A") ? D(`Hard to argue. Historic stuff.`) : grade === "F" ? D(`Harsh. Accurate, but harsh.`) : D(r.pick([`I'd say that's fair.`, `I'd go a half-grade higher. The numbers were better than the record.`])));
+    L.push(S(`My grade for Coach ${coach.last}: ${grade2}.`, grade2.startsWith("A") ? "good" : grade2 === "F" ? "hot" : void 0));
+    L.push(grade2.startsWith("A") ? D(`Hard to argue. Historic stuff.`) : grade2 === "F" ? D(`Harsh. Accurate, but harsh.`) : D(r.pick([`I'd say that's fair.`, `I'd go a half-grade higher. The numbers were better than the record.`])));
     segs.push({ title: `${U.school} Report Card`, icon: "\u{1F4CB}", lines: L });
   }
   const rl = realignSeg(c);
@@ -11410,9 +11426,9 @@ function runAwards(state) {
     return t.rating * 0.12 + (t.apRank ? (26 - t.apRank) * 0.06 : 0);
   };
   const ranked2 = [...all].sort((a, b) => playerScore(b) + teamBonus(b) - (playerScore(a) + teamBonus(a)));
-  const add = (name2, p) => {
-    awards.push({ season, name: name2, playerId: p.id, teamId: p.teamId, who: `${p.first} ${p.last}` });
-    p.awards.push(`${name2} (${seasonLabel(season)})`);
+  const add = (name3, p) => {
+    awards.push({ season, name: name3, playerId: p.id, teamId: p.teamId, who: `${p.first} ${p.last}` });
+    p.awards.push(`${name3} (${seasonLabel(season)})`);
   };
   const cat = (key, title, icon, blurb, nominees, marquee = false) => {
     if (nominees.length) cats.push({ key, title, icon, blurb, nominees, winner: 0, marquee });
@@ -12199,6 +12215,247 @@ var TEAMS = [
   ])
 ];
 
+// src/engine/visits.ts
+var VISIT_HOURS = RECRUIT_ACTIONS.visit.hours;
+var BASE = 6;
+var VISIT_ACTS = {
+  facilities: { label: "Facilities tour", icon: "\u{1F3CB}\uFE0F", desc: "Practice gym, weight room, locker room. Sells how you develop pros.", pri: ["pro"] },
+  booster: { label: "Dinner with a booster", icon: "\u{1F969}", desc: "A steakhouse and a conversation about what the collective can do.", pri: ["nil"] },
+  academics: { label: "Academic center", icon: "\u{1F393}", desc: "Advisors, a professor in his major, the degree he\u2019d leave with.", pri: ["academics"] },
+  film: { label: "Film session with you", icon: "\u{1F3A5}", desc: "You show him exactly where he fits and how he\u2019d be used.", pri: ["pt", "coach"] },
+  campus: { label: "Campus & city tour", icon: "\u{1F3D9}\uFE0F", desc: "The quad, the student section, the best food in town.", pri: ["prestige", "proximity"] },
+  team: { label: "Open gym with the team", icon: "\u{1F3C0}", desc: "Pickup with your players. He sees what the locker room is really like.", pri: ["winning"] }
+};
+var VISIT_ACT_KEYS = Object.keys(VISIT_ACTS);
+var name2 = (p) => `${p.first} ${p.last}`;
+var posGroup2 = (pos) => pos === "PG" || pos === "SG" ? "g" : pos === "SF" ? "w" : "b";
+var seasonOk = (state, v2) => v2.season === state.season;
+function plannedVisits(state) {
+  return (state.user.visits ?? []).filter((v2) => seasonOk(state, v2));
+}
+function hostFit(state, host, r) {
+  const notes = [];
+  let pts = 0;
+  const t = host.traits;
+  const top = topPriorities(r.priorities);
+  if (t.includes("leader")) {
+    pts += 3;
+    notes.push("a leader");
+  }
+  if (t.includes("glue")) {
+    pts += 3;
+    notes.push("everybody\u2019s friend");
+  }
+  if (t.includes("influencer")) {
+    pts += 2;
+    notes.push("knows everyone on campus");
+  }
+  if (t.includes("coachable")) pts += 1;
+  if (t.includes("scholar")) {
+    pts += top.includes("academics") ? 3 : 1;
+    if (top.includes("academics")) notes.push("a serious student, like him");
+  }
+  if (t.includes("diva")) {
+    pts -= 3;
+    notes.push("makes it about himself");
+  }
+  if (t.includes("hothead")) {
+    pts -= 3;
+    notes.push("a hothead");
+  }
+  if (t.includes("mercenary")) {
+    pts += top.includes("nil") ? 2 : -1;
+    notes.push(top.includes("nil") ? "talks NIL his language" : "talks money all weekend");
+  }
+  const mood = clamp((host.morale - 60) / 10, -4, 3);
+  pts += mood;
+  if (host.morale < 45) notes.push("unhappy here");
+  else if (host.morale >= 80) notes.push("loves it here");
+  if (host.state && host.state === r.state) {
+    pts += 3;
+    notes.push(`from ${r.state} too`);
+  }
+  if (posGroup2(host.pos) === posGroup2(r.pos)) {
+    if (host.elig <= 1) {
+      pts += 2;
+      notes.push("leaving, and plays his spot");
+    } else if (host.cls === "FR" || host.cls === "SO") {
+      pts -= 2;
+      notes.push("would compete with him for minutes");
+    }
+  }
+  if (host.cls === "JR" || host.cls === "SR" || host.cls === "GR") pts += 1;
+  if (state.locker?.teamId === state.user.teamId && state.locker.captains.includes(host.id)) {
+    pts += 2;
+    notes.push("a captain");
+  }
+  return { pts: clamp(Math.round(pts * 10) / 10, -8, 9), notes: notes.slice(0, 3), risky: t.includes("hothead") || t.includes("diva") || host.morale < 45 };
+}
+function activityFit(state, act, r) {
+  const team = state.teams[state.user.teamId];
+  const coach = state.coaches[state.user.coachId];
+  const pb = state.build?.[team.id];
+  const s = schoolEntry(r, team.id);
+  const weight = Math.max(...VISIT_ACTS[act].pri.map((k) => r.priorities[k]));
+  const fit = 0.5 + weight * 4.5;
+  const cares = VISIT_ACTS[act].pri.some((k) => topPriorities(r.priorities).includes(k));
+  let quality = 0, text = "";
+  switch (act) {
+    case "facilities":
+      quality = (team.facilities - 4) * 0.8;
+      text = quality >= 3.5 ? "His jaw dropped in the practice facility" : quality >= 1.5 ? "The facilities held up fine" : "The facilities looked dated next to the other places he\u2019s seen";
+      break;
+    case "booster": {
+      const best = pb?.boosters.length ? Math.max(...pb.boosters.map((b) => b.mood)) : 55;
+      quality = best >= 65 ? 4 : best >= 45 ? 2.5 : -2;
+      if (s?.offered && s.nilOffer >= r.nilAsk) quality += 1;
+      text = quality >= 4 ? "The booster dinner went great: the collective made its case" : quality >= 2 ? "A pleasant dinner with a booster" : "The booster spent dinner complaining about the program";
+      break;
+    }
+    case "academics": {
+      const ups = pb ? Math.max(0, pb.levels.academic - pb.start.academic) : 0;
+      quality = (team.academics - 4) * 0.7 + ups * 0.8;
+      text = quality >= 3 ? "The academic side impressed his family" : quality >= 1 ? "The academic meeting was solid" : "The academic pitch fell flat";
+      break;
+    }
+    case "film":
+      quality = 1.5 + (coach?.skills.tactics ?? 5) * 0.3 + (r.userPromise ? 1.5 : 0);
+      text = r.userPromise ? `You showed him the ${r.userPromise === "star" ? "star" : r.userPromise} role on film, clip by clip` : quality >= 3.5 ? "He lit up in the film room" : "The film session was fine, but he wanted to hear about his role";
+      break;
+    case "campus":
+      quality = (team.market - 4) * 0.4 + (team.hype - 40) / 20;
+      text = quality >= 3 ? "Students recognized him on the quad and chanted his name" : quality >= 1 ? "He liked the campus and the town" : "A quiet campus on a quiet weekend";
+      break;
+    case "team": {
+      const edge = chemEdge(team.chem);
+      quality = 1.5 + edge * 4 + clamp((team.record.w - team.record.l) * 0.1, -1, 1.5);
+      text = edge >= 0.3 ? "He fit right in at open gym: your guys were recruiting him harder than you were" : edge >= -0.2 ? "Open gym with the team went fine" : "At open gym your players barely spoke to each other. He noticed";
+      break;
+    }
+  }
+  return { quality: clamp(Math.round(quality * 10) / 10, -3, 5), fit: Math.round(fit * 100) / 100, cares, text };
+}
+function resolveVisitsForGame(state, g, box) {
+  const mine = plannedVisits(state).filter((v2) => v2.gameId === g.id);
+  if (!mine.length) return;
+  state.user.visits = plannedVisits(state).filter((v2) => v2.gameId !== g.id);
+  for (const v2 of mine) resolveVisit(state, v2, g, box);
+}
+function grade(total) {
+  return total >= 40 ? "A+" : total >= 34 ? "A" : total >= 28 ? "B+" : total >= 22 ? "B" : total >= 15 ? "C" : total >= 7 ? "D" : "F";
+}
+function resolveVisit(state, v2, g, box) {
+  const r = state.recruits[v2.recruitId];
+  const uid = state.user.teamId;
+  const team = state.teams[uid];
+  const s = r && schoolEntry(r, uid);
+  if (!r || !s || r.committed) return;
+  const lines = [];
+  const add = (icon, text, pts) => lines.push({ icon, text, pts: Math.round(pts * 10) / 10 });
+  let report2 = {};
+  if (g && box) {
+    const us = g.home === uid ? box.hs : box.as, them = g.home === uid ? box.as : box.hs;
+    const opp = state.teams[g.home === uid ? g.away : g.home];
+    const won = us > them, margin = us - them;
+    const ranked2 = !!opp.apRank;
+    const rivalry = !!rivalryOf(state, g.home, g.away);
+    report2 = { oppId: opp.id, won, score: `${us}-${them}` };
+    add("\u{1F4E3}", team.hype >= 70 ? `${team.arena} was rocking` : team.hype >= 45 ? "A good crowd" : "A half-empty arena", team.hype * 0.05);
+    if (won) {
+      let pts = 6, text = `You beat ${opp.school} ${us}-${them}`;
+      if (ranked2) {
+        pts += 5;
+        text = `You beat No. ${opp.apRank} ${opp.school} ${us}-${them}, and he was in the handshake line`;
+      }
+      if (rivalry) {
+        pts += 3;
+        text += " in a rivalry game";
+      }
+      if (margin >= 15) pts += 2;
+      else if (margin <= 3 || (box.ot ?? 0) > 0) {
+        pts += 2;
+        text += ". The place went crazy at the buzzer";
+      }
+      add("\u2705", text, pts);
+    } else {
+      let pts = -6, text = `You lost to ${opp.school} ${us}-${them} with him in the stands`;
+      if (ranked2) {
+        pts += 3;
+        text = `You lost to No. ${opp.apRank} ${opp.school} ${us}-${them}, but he saw a big-time atmosphere`;
+      } else pts -= 2;
+      if (rivalry) pts -= 2;
+      if (margin <= -15) {
+        pts -= 5;
+        text += ". It was ugly";
+      }
+      add("\u274C", text, pts);
+    }
+  } else {
+    add("\u{1F5D3}\uFE0F", "A quiet weekend with no game: safe, but nothing to remember it by", 0);
+  }
+  const host = state.players[v2.hostId];
+  if (host && host.teamId === uid) {
+    const h2 = hostFit(state, host, r);
+    let pts = h2.pts, text = `${name2(host)} hosted him${h2.notes.length ? ` (${h2.notes.join(", ")})` : ""}`;
+    if (host.traits.includes("hothead") && rng.chance(0.25)) {
+      pts -= 6;
+      text = `${name2(host)} got into it with someone at a party while hosting him`;
+    } else if (host.morale < 45 && rng.chance(0.5)) {
+      pts -= 4;
+      text = `${name2(host)} told him he\u2019s thinking about transferring`;
+    } else if (h2.pts >= 5 && rng.chance(0.4)) {
+      pts += 2;
+      text = `${name2(host)} and ${r.first} were inseparable all weekend`;
+    }
+    add(pts >= 0 ? "\u{1F91D}" : "\u{1F62C}", text, pts);
+    host.morale = clamp(host.morale + 2, 0, 100);
+  } else {
+    add("\u{1F62C}", "His host wasn\u2019t available, and a manager showed him around", -3);
+  }
+  for (const a of v2.acts) {
+    const f = activityFit(state, a, r);
+    const pts = f.quality * f.fit;
+    add(VISIT_ACTS[a].icon, f.cares && pts > 0 ? `${f.text}. It\u2019s what he cares about most` : f.text, pts);
+  }
+  const edge = chemEdge(team.chem);
+  if (Math.abs(edge) >= 0.25) add(edge > 0 ? "\u{1F525}" : "\u{1F494}", edge > 0 ? `He could feel it: this is a ${chemLabel(team.chem ?? 60).label.toLowerCase()} group` : `He picked up on a ${chemLabel(team.chem ?? 60).label.toLowerCase()} locker room`, edge * 3);
+  const total = clamp(Math.round((BASE + lines.reduce((x, l) => x + l.pts, 0) + rng.normal(0, 2)) * 10) / 10, -15, 60);
+  const relBefore = s.rel;
+  if (total >= 0) {
+    const coach = state.coaches[state.user.coachId];
+    const se = staffEffects(state);
+    const skillMul = (1 + (coach?.skills.recruiting ?? 0) * 0.06) * se.relMul * (se.pipeline && r.state === se.pipeline ? se.pipelineBonus : 1);
+    addRel(s, total * skillMul * (0.7 + r.priorities.coach * 3));
+  } else {
+    s.rel = clamp(s.rel + total, 0, 100);
+  }
+  r.userWeek.visit = true;
+  s.interest = interestOf(state, r, s);
+  r.schools.sort((a, b) => b.interest - a.interest);
+  if (r.scouted < 100) r.scouted = clamp(r.scouted + 20, 0, 100);
+  const rep = {
+    season: state.season,
+    day: state.day,
+    recruitId: r.id,
+    name: name2(r),
+    stars: r.stars,
+    pos: r.pos,
+    hostId: v2.hostId,
+    hostName: host ? name2(host) : "a team manager",
+    ...report2,
+    lines,
+    total,
+    grade: grade(total),
+    relBefore: Math.round(relBefore),
+    relAfter: Math.round(s.rel)
+  };
+  state.user.visitLog = [rep, ...state.user.visitLog ?? []].slice(0, 25);
+  state.user.moments.push({ kind: "visit", report: rep });
+}
+function clearVisits(state) {
+  state.user.visits = [];
+}
+
 // src/engine/offseason.ts
 var NCAA_BONUS = { Champion: 30, "Runner-up": 22, "Final Four": 18, "Elite Eight": 12, "Sweet 16": 8, "Round of 32": 4, "Round of 64": 1, "First Four": 0.5 };
 function prestigeScale(state) {
@@ -12488,6 +12745,7 @@ function takeJob(state, teamId) {
   state.user.fired = false;
   state.user.offers = [];
   state.user.board = [];
+  clearVisits(state);
   for (const r of Object.values(state.recruits)) r.userPromise = null;
   addNews(state, { kind: "coach", headline: `${nu.school} hires ${coach.first} ${coach.last}`, body: `${coach.first} ${coach.last} leaves ${old.school} to take over at ${nu.school}.`, teams: [nu.id, old.id], important: true, personId: coach.id, personKind: "coach" });
   state.user.moments.push({ kind: "title", label: `New Job: ${nu.school}`, teamId: nu.id });
@@ -12732,6 +12990,7 @@ function newSeason(state) {
 function humanNewSeason(state) {
   state.inbox = state.inbox.filter((i) => !i.resolved).slice(0, 10);
   state.user.board = [];
+  clearVisits(state);
   seedUserBoard(state);
   setExpectations(state);
   devNewSeason(state);
@@ -12963,6 +13222,7 @@ function userGameEffects(state, g, box, pre) {
     }
     state.user.moments.push({ kind: "win", gameId: g.id, big: won && (!!oppRank || g.type === "ncaa" || g.type === "ctourn") });
     seniorNight(state, g);
+    resolveVisitsForGame(state, g, box);
   }
 }
 function processDay(state, opts = {}) {
@@ -13335,7 +13595,7 @@ function leagueHandlers(store2) {
       const token = u.searchParams.get("token");
       try {
         if (action === "create" && request.method === "POST") {
-          const name2 = (decodeURIComponent(request.headers.get("x-league-name") ?? "") || "Online League").slice(0, 40);
+          const name3 = (decodeURIComponent(request.headers.get("x-league-name") ?? "") || "Online League").slice(0, 40);
           const s = JSON.parse(dec2(gunzipSync(new Uint8Array(await request.arrayBuffer()))));
           if (!s?.teams || !s.user?.teamId) return fail("That is not a dynasty save.");
           if (s.league && s.league.humans.length > 1) return fail("That dynasty is already an online league.");
@@ -13344,7 +13604,7 @@ function leagueHandlers(store2) {
           for (let i = 0; i < 5 && await store2.get(`leagues/${lid}/meta.json`); i++) lid = rand(6);
           const c = s.coaches[s.user.coachId];
           const me2 = { coachId: s.user.coachId, name: `${c.first} ${c.last}`, teamId: s.user.teamId, token: newToken(), ready: false, joined: Date.now() };
-          const meta = { id: lid, name: name2, created: Date.now(), commissioner: me2.coachId, version: 1, label: "", phase: "", season: s.season, members: [me2], log: [] };
+          const meta = { id: lid, name: name3, created: Date.now(), commissioner: me2.coachId, version: 1, label: "", phase: "", season: s.season, members: [me2], log: [] };
           note2(meta, `${me2.name} started the league with ${s.teams[me2.teamId].school}.`);
           syncMeta(meta, s);
           await store2.put(`leagues/${lid}/state.json.gz`, packState(s));

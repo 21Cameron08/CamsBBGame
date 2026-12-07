@@ -593,6 +593,18 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 
 .span-2 { grid-column: 1 / -1; }
 
+/* ---------------- official visit weekends ---------------- */
+.vis-pick { padding: 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+.vis-pick:hover { border-color: var(--line-2); }
+.vis-pick[data-on="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.vis-hosts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: 250px; overflow-y: auto; padding-right: 4px; }
+.vis-host { gap: 10px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); cursor: pointer; }
+.vis-host[data-on="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.vis-report { width: min(640px, 94vw); padding: 0; overflow: hidden; max-height: 92dvh; overflow-y: auto; }
+.vis-grade { font-size: 54px; line-height: 1; padding: 0 6px; text-shadow: 0 0 24px currentColor; }
+.vis-grade.gold { color: var(--gold); } .vis-grade.good { color: var(--good); } .vis-grade.bad { color: var(--bad); }
+@media (max-width: 760px) { .vis-hosts { grid-template-columns: minmax(0, 1fr); max-height: 210px; } .vis-grade { font-size: 40px; } }
+
 /* ---------------- phones ---------------- */
 .phone-only { display: none; }
 .mobile-nav, .drawer-back { display: none; }

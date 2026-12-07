@@ -36,7 +36,8 @@ export type Modal =
   | { kind: 'pregame'; gameId: string }
   | { kind: 'program'; id: string }
   | { kind: 'coach'; id: string }
-  | { kind: 'rivalry'; id: string };
+  | { kind: 'rivalry'; id: string }
+  | { kind: 'visit'; id: string };
 
 export interface Toast { id: number; text: string; kind: 'info' | 'good' | 'bad' }
 

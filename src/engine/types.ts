@@ -665,6 +665,10 @@ export interface UserState {
   pressMemory?: PressMemory;
   /** players from your old school who want to follow you to your new job (you choose who comes) */
   followers?: { from: string; list: { id: string; take: boolean }[] };
+  /** official visit weekends you've planned, waiting for their game */
+  visits?: PlannedVisit[];
+  /** how recent official visits went */
+  visitLog?: VisitReport[];
   /** tampering: contacting players who aren't in the portal */
   tamper?: TamperState;
   /** online leagues: a game you played live, waiting for the league to advance and make it official */
@@ -699,7 +703,8 @@ export type Moment =
   | { kind: 'awards'; season: number; press?: PressConference | null }
   | { kind: 'conference'; teamId: string; from: string; to: string }
   | { kind: 'facility'; teamId: string; key: FacilityKey; level: number; name: string }
-  | { kind: 'seniorNight'; teamId: string; players: string[]; oppId: string };
+  | { kind: 'seniorNight'; teamId: string; players: string[]; oppId: string }
+  | { kind: 'visit'; report: VisitReport };
 
 export interface GameState {
   version: number;
@@ -1270,4 +1275,29 @@ export interface TamperState {
   log: { day: number; playerId: string; name: string; from: string; result: 'entered' | 'refused' | 'caught'; fine?: number }[];
   /** caught twice: no more approaches this window */
   banned?: boolean;
+}
+
+// ---------------- official visit weekends ----------------
+export type VisitActivity = 'facilities' | 'booster' | 'academics' | 'film' | 'campus' | 'team';
+export interface PlannedVisit {
+  recruitId: string;
+  /** the home game he'll attend (null: a quiet weekend with no game) */
+  gameId: string | null;
+  /** when it was scheduled (hours are refunded if you cancel the same week) */
+  season: number; week: number;
+  hostId: string;
+  acts: VisitActivity[];
+}
+export interface VisitLine { icon: string; text: string; pts: number }
+export interface VisitReport {
+  season: number; day: number;
+  recruitId: string; name: string; stars: number; pos: Pos;
+  hostId: string; hostName: string;
+  /** the game he watched */
+  oppId?: string; won?: boolean; score?: string;
+  lines: VisitLine[];
+  total: number;
+  grade: string;
+  /** your relationship with him before and after */
+  relBefore: number; relAfter: number;
 }

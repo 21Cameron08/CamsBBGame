@@ -152,6 +152,16 @@ Production build: `npm run build`, then `npm run preview` (or host the `dist/` f
   - every approach raises the odds of getting caught, and a second strike shuts you down for the window
   - the odds of both are shown before you commit; answers come back the next portal day
 
+### 🎟️ Recruiting visit weekends
+An official visit is a weekend you plan, not a single button. Each recruit visits once (16 hours):
+- **Pick the game.** Choose one of your next home games or a quiet weekend with no game. A win helps, a win over a ranked team or rival helps more, and a loss hurts. A loud building counts even when you lose. Up to three recruits can attend the same game.
+- **Pick the host.** Every player on your roster is rated as a host for that recruit. Happy players, captains, seniors at his position and players from his home state do well. An unhappy player, or one he would be competing with for minutes, can cost you.
+- **Pick two stops.** Facilities tour, dinner with a booster, academic center, film session with you, campus and city tour, or open gym with the team. Each one is stronger when your program is good at it and when the recruit cares about it.
+- **Locker room chemistry** adds or subtracts on its own. A tight group sells itself.
+- **The report card.** After the game you get a graded report (A+ to F) with a line for each part of the weekend and how far the relationship moved.
+- A recruit with a visit on the calendar won't commit anywhere until it happens. You can cancel in the same week for a full refund of hours.
+- A quiet weekend resolves right away and is safe, but it can't reach the top grades.
+
 ### 🏗️ Program building: facilities and boosters
 - **Program Fund**, a separate pot from NIL, filled at the end of every season by annual donations, booster gifts and NCAA Tournament payouts (from $150K for the First Four up to $4M for a title). Every program starts with one year of donations.
 - **Seven facilities**, each with five levels. Upgrades take one season to open, or two for levels 4 and 5. Costs scale with the program, and you can run two projects at once.
@@ -453,6 +463,7 @@ src/
     realignment.ts conference realignment: waves of moves, invitations, backfill, applying moves
     facilities.ts  program building: the program fund, facilities, boosters and their requests
     chemistry.ts   locker room: team chemistry, captains, dilemmas, promises, Senior Night
+    visits.ts      recruiting visit weekends: game, host, itinerary, graded report
     pros.ts        pro careers for drafted players, the NBA pipeline
     events.ts / media.ts   story events, news & social
     staff.ts       coaching staff: market, effects, contracts, poaching, coaching tree

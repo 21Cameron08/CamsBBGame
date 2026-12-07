@@ -27,6 +27,7 @@ import { RivalryDetail, RivalryCard, RivalryStrip } from '../screens/Rivalries';
 import { rivalriesOf } from '../../engine/rivalry';
 import { loreOf, programPitch } from '../../engine/legacy';
 import { chemLabel } from '../../engine/chemistry';
+import { VisitButton, VisitPlanner } from '../screens/Visits';
 
 export function ModalHost() {
   const modal = useGame((s) => s.modal);
@@ -44,6 +45,7 @@ export function ModalHost() {
           {modal.kind === 'program' && <ProgramDetail id={modal.id} />}
           {modal.kind === 'coach' && <CoachDetail id={modal.id} />}
           {modal.kind === 'rivalry' && <RivalryDetail id={modal.id} />}
+          {modal.kind === 'visit' && <VisitPlanner id={modal.id} />}
         </ModalFrame>
       )}
     </>
@@ -291,10 +293,11 @@ function RecruitModal({ id }: { id: string }) {
                 <button className="btn sm ghost" onClick={() => mutate((gg) => { gg.user.board = onBoard ? gg.user.board.filter((x) => x !== r.id) : [...gg.user.board, r.id]; })}>{onBoard ? '✓ On board' : '+ Add to board'}</button>
               </div>
               <div className="row wrap gap-s">
-                {(['text', 'call', 'asst', 'hc', 'visit'] as RecruitActionKey[]).map((a) => {
-                  const used = a === 'visit' ? !!mine?.visited : r.userWeek[a as 'text'];
-                  return <button key={a} className="btn sm" disabled={!!r.committed && r.committed !== user.id && a === 'visit' || used || g.user.hours < RECRUIT_ACTIONS[a].hours} title={RECRUIT_ACTIONS[a].desc} onClick={() => act(a)}>{RECRUIT_ACTIONS[a].label} <span className="dim">{RECRUIT_ACTIONS[a].hours}h</span></button>;
+                {(['text', 'call', 'asst', 'hc'] as RecruitActionKey[]).map((a) => {
+                  const used = r.userWeek[a as 'text'];
+                  return <button key={a} className="btn sm" disabled={used || g.user.hours < RECRUIT_ACTIONS[a].hours} title={RECRUIT_ACTIONS[a].desc} onClick={() => act(a)}>{RECRUIT_ACTIONS[a].label} <span className="dim">{RECRUIT_ACTIONS[a].hours}h</span></button>;
                 })}
+                <VisitButton g={g} r={r} />
               </div>
               <div className="divider" />
               <div className="row small" style={{ justifyContent: 'space-between' }}><span className="muted">NIL offer (asks ~{fmtMoneyShort(r.nilAsk)})</span><span className="num" style={{ fontSize: 20 }}>{fmtMoneyShort(nil)}</span></div>

@@ -9,6 +9,7 @@ import type { GameState, Recruit } from '../../engine/types';
 import { STATE_NAMES } from '../../data/places';
 import { teamAccent } from '../color';
 import { sfx } from '../sound';
+import { VisitButton, VisitWeekends } from './Visits';
 
 type Tab = 'board' | 'search' | 'class' | 'rankings';
 
@@ -32,6 +33,7 @@ export function RecruitingScreen() {
         <div className="hours-chip" style={{ fontSize: 14 }}>🎯 <span className="num" style={{ fontSize: 22 }}>{g.user.hours}</span> <span className="muted">/ {g.user.hoursMax} hours this week</span></div>
         <Tabs id="rec" value={tab} onChange={setTab} tabs={[{ id: 'board', label: `My Board (${g.user.board.length})` }, { id: 'search', label: 'Prospect Search' }, { id: 'class', label: `My Class (${commits.length})` }, { id: 'rankings', label: 'Class Rankings' }]} />
       </div>
+      {tab === 'board' && <VisitWeekends g={g} />}
       {tab === 'board' && <Board g={g} onSearch={() => setTab('search')} />}
       {tab === 'search' && <Search g={g} />}
       {tab === 'class' && <MyClass g={g} commits={commits} />}
@@ -184,7 +186,6 @@ function BoardCard({ g, r, i, out }: { g: GameState; r: Recruit; i: number; out:
       <div className="row wrap gap-s" style={{ marginTop: 10 }}>
         {topPriorities(r.priorities).map((k) => <span key={k} className="pill">{PRIORITY_LABELS[k]}</span>)}
         {mine?.offered && <span className="pill accent">Offered {mine.nilOffer ? fmtMoneyShort(mine.nilOffer) : ''}</span>}
-        {mine?.visited && <span className="pill good">Visited</span>}
       </div>
       {decided ? (
         <div className={`rec-verdict ${decided.userStatus === 'won' ? 'good' : 'bad'}`} style={{ marginTop: 10 }}>{decisionSummary(g, decided)}</div>
@@ -204,14 +205,15 @@ function BoardCard({ g, r, i, out }: { g: GameState; r: Recruit; i: number; out:
       )}
       {!r.committed && (
         <div className="row wrap gap-s" style={{ marginTop: 12 }}>
-          {(['text', 'call', 'asst', 'hc', 'visit'] as RecruitActionKey[]).map((a) => {
-            const used = a === 'visit' ? !!mine?.visited : r.userWeek[a as 'text'];
+          {(['text', 'call', 'asst', 'hc'] as RecruitActionKey[]).map((a) => {
+            const used = r.userWeek[a as 'text'];
             return (
               <button key={a} className="btn sm" disabled={used || g.user.hours < RECRUIT_ACTIONS[a].hours} title={RECRUIT_ACTIONS[a].desc} onClick={() => act(a)}>
                 {RECRUIT_ACTIONS[a].label} <span className="dim">{RECRUIT_ACTIONS[a].hours}h</span>
               </button>
             );
           })}
+          <VisitButton g={g} r={r} />
           <button className={`btn sm ${mine?.offered ? '' : 'primary'}`} onClick={() => open({ kind: 'recruit', id: r.id })}>{mine?.offered ? 'Edit offer' : '✉️ Offer'}</button>
         </div>
       )}

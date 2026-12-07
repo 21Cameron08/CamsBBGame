@@ -9,6 +9,7 @@ import { decisionSummary } from '../../engine/recruiting';
 import { SelectionShow } from './SelectionShow';
 import { AwardsShow } from './AwardsShow';
 import { FACILITIES as FACILITY_INFO } from '../../engine/facilities';
+import { VisitMoment } from '../screens/Visits';
 
 export function MomentHost() {
   const g = useGame((s) => s.game);
@@ -51,6 +52,10 @@ function MomentView({ g, m }: { g: GameState; m: Moment }) {
     case 'facility': {
       const t = g.teams[m.teamId];
       return <FacilityMoment team={t} icon={FACILITY_INFO[m.key].icon} name={m.name} level={m.level} desc={FACILITY_INFO[m.key].per} onDone={dismiss} onGo={() => { dismiss(); nav('facilities'); }} />;
+    }
+    case 'visit': {
+      const t = g.teams[g.user.teamId];
+      return <Shell colors={t.colors} onClose={dismiss}><VisitMoment g={g} team={t} report={m.report} onDone={dismiss} onGo={() => { dismiss(); nav('recruiting'); }} /></Shell>;
     }
     case 'seniorNight': {
       const t = g.teams[m.teamId];

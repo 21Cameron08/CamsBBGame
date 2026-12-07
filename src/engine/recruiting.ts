@@ -7,7 +7,7 @@ import { teamPlayers, ROSTER_MAX, confTierOf } from './team';
 import { staffEffects } from './staff';
 import { academicBonus } from './facilities';
 import { nbaCount, pipelineBonus } from './pros';
-import { asTeam, forEachHuman, isHuman, promiseFor } from './league';
+import { asTeam, forEachHuman, humanUsers, isHuman, promiseFor } from './league';
 
 export const RECRUIT_ACTIONS = {
   text: { label: 'Text', hours: 1, pts: 2.5, desc: 'Quick check-in. Small relationship boost.' },
@@ -232,7 +232,7 @@ export function interestOf(state: GameState, r: Recruit, s: RecruitSchool, promi
   return clamp(appeal * 0.55 + s.rel * 0.5 + (s.offered ? 5 : 0), 0, 100);
 }
 
-function addRel(s: RecruitSchool, pts: number) {
+export function addRel(s: RecruitSchool, pts: number) {
   s.rel = clamp(s.rel + pts * (1 - s.rel / 110), 0, 100);
 }
 
@@ -550,6 +550,7 @@ export function decisionSummary(state: GameState, d: RecruitDecision): string {
 
 /** Weekly decisions: who commits this week. Uses exactly the odds the UI shows. */
 export function decideRecruits(state: GameState, week: number): Recruit[] {
+  const visiting = new Set(humanUsers(state).flatMap((u) => (u.visits ?? []).map((v) => v.recruitId)));
   buildDepthCache(state);
   buildCommitCache(state);
   spotsCache.clear();
@@ -567,6 +568,8 @@ export function decideRecruits(state: GameState, week: number): Recruit[] {
       const second = elig[1]?.interest ?? 0;
       const ready = (week >= r.decisionWeek && top >= 55) || earlyReady(top, second) || week >= 32;
       if (!ready) continue;
+      // he won't decide with an official visit still on his calendar
+      if (visiting.has(r.id) && week < 32) continue;
       if (!rng.chance(week >= r.decisionWeek ? 0.55 : 0.25)) continue;
       const choice = rng.weighted(elig, elig.map((o) => o.p));
       r.committed = choice.teamId;
@@ -594,10 +597,10 @@ export function refreshRecruitInterest(state: GameState) {
       for (const s of r.schools) s.interest = interestOf(state, r, s);
       r.schools.sort((a, b) => b.interest - a.interest);
       if (r.schools.length > 10) {
-        // never drop the user's entry (or the offer that comes with it)
-        const mine = r.schools.find((s) => s.teamId === uid);
+        // never drop a human coach's entry (or the offer that comes with it)
+        const keep = r.schools.filter((s) => s.teamId === uid || isHuman(state, s.teamId));
         r.schools = r.schools.slice(0, 10);
-        if (mine && !r.schools.includes(mine)) r.schools.push(mine);
+        for (const mine of keep) if (!r.schools.includes(mine)) r.schools.push(mine);
       }
     }
   } finally {

@@ -25,6 +25,7 @@ import { answerInvitation } from './realignment';
 import { facilityCrowd, boosterWeek, resolveBooster } from './facilities';
 import { chemistryWeek, lockerTick, logDecision, resolveLocker, roleOf, seniorNight } from './chemistry';
 import { asTeam, forEachHuman, humanCoachOf, humanTeamIds, isHuman, leagueOn, withHuman } from './league';
+import { resolveVisitsForGame } from './visits';
 
 export function isUserGame(state: GameState, g: ScheduledGame) {
   return g.home === state.user.teamId || g.away === state.user.teamId;
@@ -176,6 +177,7 @@ export function userGameEffects(state: GameState, g: ScheduledGame, box: BoxScor
     }
     state.user.moments.push({ kind: 'win', gameId: g.id, big: won && (!!oppRank || g.type === 'ncaa' || g.type === 'ctourn') });
     seniorNight(state, g);
+    resolveVisitsForGame(state, g, box);
     void opp;
   }
 }

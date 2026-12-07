@@ -92,6 +92,10 @@ function userFor(state: GameState, coachId: string): UserState | undefined {
   if (coachId === state.user.coachId) return state.user;
   return state.league?.humans.find((h) => h.coachId === coachId)?.data?.user;
 }
+/** every human coach's own state (single player: just yours) */
+export function humanUsers(state: GameState): UserState[] {
+  return humanCoachIds(state).map((c) => userFor(state, c)).filter((u): u is UserState => !!u);
+}
 /** every human-coached team */
 export function humanTeamIds(state: GameState): string[] {
   return humanCoachIds(state).map((c) => userFor(state, c)?.teamId).filter((t): t is string => !!t);

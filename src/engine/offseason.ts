@@ -31,6 +31,7 @@ import { TEAMS } from '../data/teams';
 import { chemistryNewSeason, chemistrySeasonEnd } from './chemistry';
 import { asTeam, forEachHuman, humanTeamIds, isHuman, promiseFor } from './league';
 import { addPro, ensurePros, proSeason } from './pros';
+import { clearVisits } from './visits';
 
 const NCAA_BONUS: Record<string, number> = { Champion: 30, 'Runner-up': 22, 'Final Four': 18, 'Elite Eight': 12, 'Sweet 16': 8, 'Round of 32': 4, 'Round of 64': 1, 'First Four': 0.5 };
 
@@ -338,6 +339,7 @@ export function takeJob(state: GameState, teamId: string) {
   state.user.fired = false;
   state.user.offers = [];
   state.user.board = [];
+  clearVisits(state);
   for (const r of Object.values(state.recruits)) r.userPromise = null;
   addNews(state, { kind: 'coach', headline: `${nu.school} hires ${coach.first} ${coach.last}`, body: `${coach.first} ${coach.last} leaves ${old.school} to take over at ${nu.school}.`, teams: [nu.id, old.id], important: true, personId: coach.id, personKind: 'coach' });
   state.user.moments.push({ kind: 'title', label: `New Job: ${nu.school}`, teamId: nu.id });
@@ -591,6 +593,7 @@ export function newSeason(state: GameState) {
 function humanNewSeason(state: GameState) {
   state.inbox = state.inbox.filter((i) => !i.resolved).slice(0, 10);
   state.user.board = [];
+  clearVisits(state);
   seedUserBoard(state);
   setExpectations(state);
   devNewSeason(state);
